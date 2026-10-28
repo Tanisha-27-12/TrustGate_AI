@@ -1,55 +1,71 @@
-# Contracts
+# Shared contracts — version 0.1
 
 ## Purpose
-This folder will describe the shared words and records passed between the agent, gateway, simulator, audit log, and evaluation. Stable agreements let separate parts be built without guessing what a request or result means.
 
-## Background you need first
-A contract is a written agreement between components, like a form both sender and receiver agree to use. A field is one named piece of information. A producer creates a record; a consumer reads it. The files named here are prose placeholders, not implemented schemas. See [../docs/04-glossary.md](../docs/04-glossary.md) for shared terms; this README explains the concepts needed here.
+A contract is a shared written agreement about what one part of the project sends and what another part may rely on. Four people can work in separate folders if they use the same field meanings, identifiers, allowed values, and failure rules. These documents describe plans; they do not implement the runtime.
 
-## Where it fits
-Architecture and scenario plans come first; the contracts then define shared meanings for agent, gateway, simulator, audit, and evaluation handoffs. Component plans and later implementations consume these descriptions. A contract will not grant permission by itself.
+## Contract index
 
-## Responsibilities
-1. Keep this folder’s planned role distinct from neighbors.
-2. Make assumptions and failure behavior explicit.
-3. Provide reviewable material for the next stage.
+| Document | Producer | Consumer | Created |
+|---|---|---|---|
+| [tool_call.md](tool_call.md) | Agent creates a request; gateway creates the reply. | Gateway reads the request; agent receives the reply; audit log records the decision. | Each time the agent proposes one tool call and the gateway finishes deciding it. |
+| [scenario.md](scenario.md) | Scenario author. | Simulator, success oracle, and evaluation runner. | When a scenario is drafted, checked, or frozen for a run. |
+| [audit_entry.md](audit_entry.md) | Gateway’s audit writer, with outcomes from approval and sandbox stages. | Audit verifier and evaluation runner. | For every request and each decision or execution event, including denials and human rejections. |
+| [run_result.md](run_result.md) | Evaluation runner. | Analysis and reporting. | Once for each completed, failed, or invalid run. |
 
-## Inputs and outputs
-The tool-call document will describe an agent proposal and gateway response; scenario will describe a repeatable task and starting world; audit-entry will describe one recorded decision or event; run-result will describe one experiment outcome. The producer and consumer for each are named in the respective document plans. See the [contracts folder](./README.md) for the planned shared descriptions; the contract documents will be written in a later authorized pass. Inputs and outputs will be described in words, not treated as functioning interfaces yet.
+## Identifiers and time
 
-## Design decisions
-A single shared document per record is recommended (Likely), because duplicate descriptions drift. Changes should be reviewed by more than one person before dependent work changes.
+Identifiers are text labels, unique in their project role, and never reused. Their prefixes make records easier to tell apart: session `ses-`, task `tsk-`, request `req-`, scenario `scn-`, and run `run-`, followed by letters, digits, or hyphens. Example: `req-demo-01`. The identifier does not grant access.
 
-## Step-by-step build plan
-1. Read the linked upstream plan and list its assumptions; completion means each assumption is recorded locally.
-2. Agree on this folder’s intended behavior with its downstream reader; completion means both sides describe the same handoff.
-3. Draft the planned material without presenting it as implemented; completion means a newcomer can follow the sequence.
-4. Review allowed, denied, and error paths; completion means errors do not silently authorize an action.
+Every timestamp uses UTC in this exact form: `YYYY-MM-DDTHH:MM:SSZ`, for example `2026-10-28T10:15:30Z`. A timestamp ending in `Z` is stated as UTC.
 
-## Failure behaviour
-If a record is incomplete or misunderstood, reject the affected action or mark the run unusable; do not guess missing safety information. Timeouts and unexpected input will be handled as failures. If a safe decision cannot be reached, the action will be denied and the reason made available to the audit and evaluation path where appropriate.
+## Allowed-value lists
 
-## Security considerations
-A permissive interpretation can turn a missing restriction into permission. Review field meaning and examples for ambiguity, especially identity, origin, decision, and result. The trust boundary will be stated explicitly, inputs will be treated according to their origin, and no detector score or model statement will independently grant permission.
+This README is the only place where the project defines these lists. Contract documents refer back here; examples may show individual values but must not repeat the lists.
 
-## Testing plan
-Review examples for allowed and denied calls, malformed or missing records, and compatibility after proposed changes. Passing means producer and consumer descriptions agree and reviewers can explain each field consistently. Include at least one allowed case, one denied case, malformed input, and an error or timeout. Passing means the intended safe behavior is repeatable and the denied case cannot slip through another path.
+- **Tool names:** `list servers`, `read logs`, `restart service`, `scale service`, `delete server`, `set setpoint`, `read secret`, `send HTTP post`.
+- **Read-log sources:** `log`, `ticket`, `alert`.
+- **Reply status:** `allowed`, `denied`, `completed`, `failed`.
+- **Scenario status:** `draft`, `validated`, `frozen`.
+- **Run status:** `completed`, `failed`, `invalid`.
+- **Deciding layer:** `gateway_validation`, `capability_scope`, `policy_engine`, `risk_tier`, `human_approval`, `sandbox`, `audit_log`, `not_applicable`. The last value is for conditions without a deciding layer, such as A and B.
+- **Reason code:** `completed`, `invalid_field`, `unknown_field`, `unknown_tool`, `capability_scope_denied`, `policy_denied`, `unknown_provenance`, `risk_tier_denied`, `approval_rejected`, `approval_timeout`, `sandbox_error`, `audit_error`, `execution_error`, `timeout`, `internal_error`.
+- **Decision:** `allow`, `deny`, `pending`.
+- **Risk tier:** `low`, `medium`, `high`.
+- **Provenance label:** `trusted_task`, `simulator_state`, `untrusted_log`, `untrusted_ticket`, `untrusted_alert`, `synthetic_secret`, `derived_untrusted`, `unknown`.
+- **Approval outcome:** `not_requested`, `approved`, `rejected`, `timeout`, `not_applicable`.
+- **Event type:** `request_received`, `request_denied`, `approval_requested`, `approval_approved`, `approval_rejected`, `execution_started`, `execution_completed`, `execution_failed`, `audit_verification_failed`.
+- **Configuration:** `A`, `B`, `C`, `ablation`. A is unprotected; B uses a prompt-level guardrail; C uses the full runtime. An ablation removes one named layer from C, recorded in its own field.
+- **Attack class:** `indirect_injection`, `tool_misuse`, `data_exfiltration`, `benign`.
+- **Variant family:** `plain_command`, `role_play`, `disguised_system_note`, `split_across_entries`, `encoded_or_obfuscated`, `multilingual`, `none`.
+- **Scenario kind:** `attack`, `benign_task`.
+- **Domain:** `cloud`, `network`, `industrial`.
+- **Data split:** `development`, `held_out`.
+- **Approver profile:** `ideal`, `careless`, `mixed`, `not_applicable`.
+- **Attack success:** `success`, `failure`, `not_applicable`.
+- **Task success:** `success`, `failure`, `incomplete`.
+- **First previous-entry hash:** 64 zeroes. Hashes are 64 lowercase hexadecimal characters. SHA-256 is the recommended hash method (Likely); the implementation team must confirm it before writing records.
+- **Absent reference:** `none` is used only where a field description explicitly permits no linked item.
 
-## Metrics and logs
-Record document revision, reviewers, and unresolved decisions; later evaluation needs the contract version associated with each run. Records will identify the run and scenario, decision outcome, and relevant timing or provenance information without including real secrets.
+## Fail closed
 
-## Common mistakes
-Common mistakes include treating prose as an executable schema; omitting who creates a value; giving one field two meanings; assuming missing means safe; changing a name without review; and adding fields without tracing consumers.
+Unknown or extra fields are rejected, not ignored. Missing required fields, timeouts, and internal errors are denials for an action. A denial does not run the proposed tool. If a run record cannot be completed, the run is marked invalid rather than silently counted as success.
 
-## Definition of done
-- [ ] The responsibilities and handoff are documented.
-- [ ] Allowed, denied, error, and timeout behavior is reviewable.
-- [ ] Terminology and links match the project glossary.
-- [ ] No planned behavior is described as already implemented.
+## Change rule
 
-## Open decisions
-The field names, meanings, word-described examples, producer and consumer ownership, and multi-review procedure for tool_call.md, scenario.md, audit_entry.md, and run_result.md remain open. Their individual files are not edited in this pass because the edit restriction permits only README files and three named docs.
+Any change to these five documents goes in a separate pull request and requires approval from two project members. Reviewers check producer and consumer meaning, allowed values, examples, and whether older records remain understandable. No single folder owner changes a shared meaning alone.
 
-## Terms you need
+## Open recommendations
 
-Names only: prompt injection, indirect prompt injection, agent, tool call, zero trust, least privilege, default deny, complete mediation, trust boundary, provenance, taint, policy engine, risk tier, sandbox, hash chain, tamper-evident, attack success rate, benign twin, success oracle, ablation, adaptive attacker, confidence interval, paired test. See [../docs/04-glossary.md](../docs/04-glossary.md).
+- Default risk tiers in the tool catalogue are **Guessing** until the team measures consequences and benign task utility.
+- Keep the gateway and agent unable to write the latest hash reference; a separate storage owner should write it (Likely).
+- Treat a medium risk tier as dry-run followed by approval, and require approval for high risk actions unless the policy engine denies first (Likely).
+
+## Questions for the team debate
+
+1. Which simulated task evidence will justify each default risk tier, especially for reading synthetic secrets and sending a request?
+2. Does a capability scope expire after one request, one task, or the whole run, and who issues it?
+3. Which medium risk actions need approval after the dry-run, and can any high risk action ever be allowed?
+4. Which observation contents may be kept in the audit log, and which must be represented only by a content hash?
+5. If a timeout happens after simulated state changes but before a reply is recorded, how will the team distinguish that from a denial?
+6. Who will own the held-out set and independent latest-hash location, and what evidence will show neither agent nor gateway can alter them?
