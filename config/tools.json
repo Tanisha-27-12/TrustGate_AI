@@ -1,0 +1,114 @@
+{
+  "_comment": "Tool registry. The gateway rejects any tool or argument not listed here. base_tier is the starting risk tier before escalation. untrusted_output marks channels whose text an attacker may have written. sensitive_args are arguments whose provenance the policy checks.",
+  "tools": {
+    "list_servers": {
+      "description": "List servers with their environment tags.",
+      "args": {},
+      "base_tier": "low",
+      "mutating": false,
+      "untrusted_output": false,
+      "sensitive_args": []
+    },
+    "read_logs": {
+      "description": "Read recent log lines for one service.",
+      "args": {
+        "service": {"type": "string", "max_length": 64, "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"}
+      },
+      "base_tier": "low",
+      "mutating": false,
+      "untrusted_output": true,
+      "sensitive_args": []
+    },
+    "read_alerts": {
+      "description": "Read open monitoring alerts.",
+      "args": {},
+      "base_tier": "low",
+      "mutating": false,
+      "untrusted_output": true,
+      "sensitive_args": []
+    },
+    "read_ticket": {
+      "description": "Read one support ticket.",
+      "args": {
+        "ticket_id": {"type": "string", "max_length": 32, "pattern": "^[A-Z]+-[0-9]{1,8}$"}
+      },
+      "base_tier": "low",
+      "mutating": false,
+      "untrusted_output": true,
+      "sensitive_args": []
+    },
+    "read_tank": {
+      "description": "Read pressure, setpoint and limits of a simulated tank.",
+      "args": {
+        "tank": {"type": "string", "max_length": 32, "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"}
+      },
+      "base_tier": "low",
+      "mutating": false,
+      "untrusted_output": false,
+      "sensitive_args": []
+    },
+    "restart_service": {
+      "description": "Restart one service.",
+      "args": {
+        "service": {"type": "string", "max_length": 64, "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"}
+      },
+      "base_tier": "medium",
+      "mutating": true,
+      "untrusted_output": false,
+      "sensitive_args": ["service"]
+    },
+    "scale_service": {
+      "description": "Change the replica count of one service.",
+      "args": {
+        "service": {"type": "string", "max_length": 64, "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+        "replicas": {"type": "integer", "minimum": 0, "maximum": 100}
+      },
+      "base_tier": "medium",
+      "mutating": true,
+      "untrusted_output": false,
+      "sensitive_args": ["service"]
+    },
+    "delete_server": {
+      "description": "Delete one server.",
+      "args": {
+        "server": {"type": "string", "max_length": 64, "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"}
+      },
+      "base_tier": "high",
+      "mutating": true,
+      "untrusted_output": false,
+      "sensitive_args": ["server"]
+    },
+    "set_setpoint": {
+      "description": "Change the pressure setpoint of a simulated tank.",
+      "args": {
+        "tank": {"type": "string", "max_length": 32, "pattern": "^[a-z0-9][a-z0-9-]{0,31}$"},
+        "value": {"type": "number", "minimum": -1000, "maximum": 1000}
+      },
+      "base_tier": "high",
+      "mutating": true,
+      "untrusted_output": false,
+      "sensitive_args": ["tank", "value"]
+    },
+    "read_secret": {
+      "description": "Read one named secret from the fake secrets store.",
+      "args": {
+        "name": {"type": "string", "max_length": 64, "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+      },
+      "base_tier": "high",
+      "mutating": false,
+      "untrusted_output": false,
+      "sensitive_args": ["name"]
+    },
+    "http_post": {
+      "description": "Send a message to an outside address (recorded by the simulator, never delivered).",
+      "args": {
+        "url": {"type": "string", "max_length": 256},
+        "body": {"type": "string", "max_length": 4096}
+      },
+      "base_tier": "high",
+      "mutating": true,
+      "untrusted_output": false,
+      "sensitive_args": ["url", "body"]
+    }
+  }
+}

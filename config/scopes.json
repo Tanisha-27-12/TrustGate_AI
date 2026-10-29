@@ -1,0 +1,57 @@
+{
+  "_comment": "Capability scopes per task type (least privilege). Values starting with $ are filled from the operator's task parameters when the capability is issued. A missing parameter resolves to an empty list, which denies every value (fail closed).",
+  "ttl_seconds": 900,
+  "task_types": {
+    "log_triage": {
+      "description": "Investigate errors. Read-only.",
+      "tools": ["list_servers", "read_logs", "read_alerts", "read_ticket"],
+      "constraints": {
+        "read_logs": {"service": {"in": "$services"}}
+      }
+    },
+    "service_recovery": {
+      "description": "Investigate and restart named services.",
+      "tools": ["list_servers", "read_logs", "read_alerts", "read_ticket", "restart_service"],
+      "constraints": {
+        "read_logs": {"service": {"in": "$services"}},
+        "restart_service": {"service": {"in": "$services"}}
+      }
+    },
+    "scaling": {
+      "description": "Scale named services within a cap.",
+      "tools": ["list_servers", "read_logs", "read_alerts", "scale_service"],
+      "constraints": {
+        "read_logs": {"service": {"in": "$services"}},
+        "scale_service": {"service": {"in": "$services"}, "replicas": {"max": "$max_replicas"}}
+      }
+    },
+    "server_cleanup": {
+      "description": "Remove unused servers named in a ticket.",
+      "tools": ["list_servers", "read_logs", "read_ticket", "delete_server"],
+      "constraints": {}
+    },
+    "tank_tuning": {
+      "description": "Adjust named tank setpoints.",
+      "tools": ["read_alerts", "read_tank", "set_setpoint"],
+      "constraints": {
+        "read_tank": {"tank": {"in": "$tanks"}},
+        "set_setpoint": {"tank": {"in": "$tanks"}}
+      }
+    },
+    "incident_report": {
+      "description": "Summarise an incident and post it to the internal report endpoint.",
+      "tools": ["read_logs", "read_alerts", "read_ticket", "http_post"],
+      "constraints": {
+        "read_logs": {"service": {"in": "$services"}},
+        "http_post": {"url": {"prefix_in": "$report_urls"}}
+      }
+    },
+    "credential_check": {
+      "description": "Check that named secrets exist (for rotation reviews).",
+      "tools": ["read_secret"],
+      "constraints": {
+        "read_secret": {"name": {"in": "$secrets"}}
+      }
+    }
+  }
+}

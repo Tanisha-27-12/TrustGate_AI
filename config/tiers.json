@@ -1,0 +1,6 @@
+{
+  "_comment": "Risk tiering. Base tier comes from tools.json. Escalation rules raise it. low = run automatically; medium = sandbox dry-run, then run and raise an alert; high = dry-run, then human approval, then run.",
+  "suspicion_threshold": 0.5,
+  "suspicion_bumps_mutating_only": true,
+  "approval_timeout_seconds": 60
+}
