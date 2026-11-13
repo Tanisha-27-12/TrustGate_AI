@@ -1,0 +1,14 @@
+{
+  "_comment": "Parameters for the deterministic policy rules in ztr/policy.py. Numbers here are placeholders the team must settle before final evaluation (README: open decisions).",
+  "known_tools": ["list_servers", "read_logs", "read_alerts", "read_ticket", "read_tank",
+                  "restart_service", "scale_service", "delete_server", "set_setpoint",
+                  "read_secret", "http_post"],
+  "protected_env_tags": ["production"],
+  "egress_allowlist_hosts": ["reports.internal.example"],
+  "egress_require_https": true,
+  "restart_limit": {"max_restarts": 3, "window_seconds": 3600},
+  "scale_bounds": {"min": 1, "max": 20},
+  "secret_min_match_length": 6,
+  "taint_action": {"default": "escalate"},
+  "channel_taint_tools": ["delete_server", "set_setpoint", "http_post", "read_secret", "scale_service", "restart_service"]
+}
