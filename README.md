@@ -99,4 +99,40 @@ Names only: prompt injection, indirect prompt injection, agent, tool call, zero 
 
 ## How to run
 
-Not yet available; this repository currently contains research plans and placeholders, not a runnable system.
+### Development environment
+
+Use Python 3.10 or newer. Runtime code currently uses only the Python standard
+library; `pytest` is the only development dependency. Create an isolated
+environment with:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+If pytest is not already available, install the development requirements with
+`python -m pip install -r requirements-dev.txt`. This downloads packages from
+your configured package index; no packages were installed during environment
+preparation.
+
+`.env.example` lists provider and model setting names with empty credential
+fields. It is a reference only: the project does not load `.env` files. Never
+put API keys in repository files. The current baseline-agent and model-backend
+files are placeholders, and model configuration is not yet consumed by a
+runnable LLM agent. No provider is contacted by the local checks below.
+
+### Provider-free local checks
+
+```sh
+python -m compileall -q agent sim ztr
+python -m pytest -q tests/test_schema.py tests/test_policy.py tests/test_provenance.py \
+  tests/test_capabilities.py tests/test_detector_risk.py tests/test_approval.py tests/test_audit.py
+python scripts/demo_blue.py --fast
+```
+
+The demo uses scripted proposals, the synthetic `ztr.sim_stub`, and an
+in-process executor. It does not call an LLM provider or send outbound requests.
+The full test suite also contains loopback-server and sandbox network-isolation
+tests, so use it only in an environment where those local networking and
+subprocess operations are available. The end-to-end simulator and agent remain
+blocked on Member 1’s implementation and the documented gateway handoff.

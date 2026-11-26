@@ -1,1 +1,2 @@
-pytest>=7
+-r requirements.txt
+pytest>=7,<9

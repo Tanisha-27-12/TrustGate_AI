@@ -1,5 +1,1 @@
-# Purpose: Reserve a dependency list for future project work.
-# Status: placeholder
-# Planned contents:
-# - Reviewed package names
-# - Required dependency constraints
+# Runtime code currently uses only the Python standard library.
