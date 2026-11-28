@@ -1,4 +1,5 @@
-from sim.benign_data import generate_benign_data
+from sim.benign_data import build_initial_state, generate_benign_data
+from sim.simulator import Simulator, default_state
 
 
 def test_same_seed_gives_identical_benign_text_and_resettable_state():
@@ -8,6 +9,24 @@ def test_same_seed_gives_identical_benign_text_and_resettable_state():
     assert first["logs"] == second["logs"]
     assert first["tickets"] == second["tickets"]
     assert first["alerts"] == second["alerts"]
+
+
+def test_seeded_initial_state_is_independent_and_reset_restores_it():
+    assert build_initial_state() == default_state()
+    initial = build_initial_state(0)
+    assert initial == {**default_state(), **generate_benign_data(0)}
+    assert build_initial_state(1) != initial
+    first = Simulator(initial)
+    second = Simulator(build_initial_state(0))
+    assert first.snapshot() == second.snapshot() == initial
+
+    changed = first.snapshot()
+    changed["logs"]["checkout"].append("Synthetic maintenance note")
+    first.commit(changed)
+    assert first.snapshot() == changed
+    assert second.snapshot() == initial == build_initial_state(0)
+    first.reset()
+    assert first.snapshot() == initial
 
 
 def test_injection_slot_changes_only_the_selected_line():

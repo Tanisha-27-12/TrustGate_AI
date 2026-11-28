@@ -14,21 +14,17 @@ import json
 import os
 import sys
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
-
-ALLOWED_SIM_MODULES = {"ztr.sim_stub"}  # extend when Member 1's simulator lands
+ALLOWED_SIM_MODULES = frozenset({"sim.simulator", "ztr.sim_stub"})
 
 
-def _probe_network() -> str:
+def _probe_network(endpoint: list) -> str:
     """Self-test used by the test suite: can this process open a TCP connection?"""
     import socket
     try:
-        s = socket.create_connection(("1.1.1.1", 443), timeout=2)
-        s.close()
+        with socket.create_connection(tuple(endpoint), timeout=2):
+            pass
         return "connected"
-    except Exception as exc:  # noqa: BLE001
+    except OSError as exc:
         return f"blocked: {type(exc).__name__}"
 
 
@@ -48,11 +44,11 @@ def main() -> None:
     out: dict
     try:
         if job.get("selftest") == "network_raw":
-            print(json.dumps({"ok": True, "result": _probe_network()}))
+            print(json.dumps({"ok": True, "result": _probe_network(job["endpoint"])}))
             return
         _disable_python_sockets()
         if job.get("selftest") == "network":
-            print(json.dumps({"ok": True, "result": _probe_network()}))
+            print(json.dumps({"ok": True, "result": _probe_network(job["endpoint"])}))
             return
         if job.get("selftest") == "hang":
             while True:
@@ -72,4 +68,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if root not in sys.path:
+        sys.path.insert(0, root)
     main()

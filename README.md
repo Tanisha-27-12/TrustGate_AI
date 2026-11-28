@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This research project will study whether an external runtime can limit harmful actions proposed by an infrastructure-operating language-model agent while retaining useful task completion. The work will take place in a closed simulator with synthetic data. The model will propose tool calls; the runtime will make and record the action decision. No component is claimed to be implemented yet.
+This research project studies whether an external runtime can limit harmful actions proposed by an infrastructure-operating language-model agent while retaining useful task completion. The stock Linux gateway executes and audits tool calls against a closed simulator with synthetic data. The scripted agent exercises this path over HTTP.
 
 ## Background you need first
 
@@ -99,6 +99,13 @@ Names only: prompt injection, indirect prompt injection, agent, tool call, zero 
 
 ## How to run
 
+Linux is the only supported platform for the stock gateway, `ProcessSandbox`,
+full runtime execution, and end-to-end evaluation. Native macOS is supported
+for platform-independent development, compatible unit tests, and standalone
+Docker isolation testing with Docker Desktop. The stock gateway exits before
+startup on macOS because macOS rejects the required 512 MiB `RLIMIT_AS`
+address-space cap. See [Decision 0005](docs/decisions/0005-linux-runtime-platform.md).
+
 ### Development environment
 
 Use Python 3.10 or newer. Runtime code currently uses only the Python standard
@@ -116,10 +123,9 @@ your configured package index; no packages were installed during environment
 preparation.
 
 `.env.example` lists provider and model setting names with empty credential
-fields. It is a reference only: the project does not load `.env` files. Never
-put API keys in repository files. The current baseline-agent and model-backend
-files are placeholders, and model configuration is not yet consumed by a
-runnable LLM agent. No provider is contacted by the local checks below.
+fields. It is a reference file. The project does not load `.env` files. Never
+put API keys in repository files. The local checks below use scripted proposals
+and run without an LLM provider.
 
 ### Provider-free local checks
 
@@ -130,9 +136,39 @@ python -m pytest -q tests/test_schema.py tests/test_policy.py tests/test_provena
 python scripts/demo_blue.py --fast
 ```
 
-The demo uses scripted proposals, the synthetic `ztr.sim_stub`, and an
-in-process executor. It does not call an LLM provider or send outbound requests.
-The full test suite also contains loopback-server and sandbox network-isolation
-tests, so use it only in an environment where those local networking and
-subprocess operations are available. The end-to-end simulator and agent remain
-blocked on Member 1’s implementation and the documented gateway handoff.
+`scripts/demo_blue.py` is the legacy stub demo. Its `--fast` option runs scripted
+proposals against `ztr.sim_stub` with an in-process executor. The scripted HTTP
+test below exercises `sim.simulator.Simulator` through the stock process sandbox.
+
+### Linux runtime and full regression suite
+
+```sh
+python -m pytest -q -rs tests sim agent/task_library
+python -m pytest -q -rs tests/test_server_mediation.py::test_scripted_agent_tunes_tank_through_stock_gateway
+ZTR_OPERATOR_KEY=change-me python -m ztr.gateway_server --port 8787 --scenario-seed 417 --audit-dir runs/trial-001
+```
+
+Use a fresh gateway and audit directory for each trial. Supply the same
+`--scenario-seed` for matched stock gateway trials, including runs with
+`--without sandbox`. The seed replaces the default synthetic logs, tickets and
+alerts. Omit it to use the simulator defaults.
+
+For the direct baseline, give `DirectTransport` a fresh simulator constructed
+from the same seed. Use the same constructor for each `PassthroughGateway`
+trial in Configuration A or B.
+
+```python
+from sim.benign_data import build_initial_state
+from sim.simulator import Simulator
+
+sim = Simulator(build_initial_state(417))
+```
+
+The operator owns simulator construction and any in-process `sim.reset()`.
+Opening an HTTP session grants a capability for the gateway’s current state.
+
+HTTP mediation tests require permission to bind and connect to `127.0.0.1`.
+Localhost access is an environment requirement separate from Linux platform
+support. On macOS, the pytest command runs the applicable tests and explicitly
+skips those that require `ProcessSandbox` or launch the stock HTTP gateway.
+The [sandbox guide](sandbox/README.md) gives the standalone Docker test command.

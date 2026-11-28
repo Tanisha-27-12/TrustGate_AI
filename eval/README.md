@@ -18,6 +18,11 @@ It follows scenario and runtime plans, consumes run results, and produces report
 Scenario and run-result plans are in contracts/; outcomes flow to results and reports. See the [contracts folder](../contracts/README.md) for the planned shared descriptions; the contract documents will be written in a later authorized pass. Inputs and outputs will be described in words, not treated as functioning interfaces yet.
 
 ## Design decisions
+
+Run end-to-end evaluation on Linux across all configurations and ablations.
+Evaluations through the stock HTTP gateway also require localhost access.
+[Decision 0005](../docs/decisions/0005-linux-runtime-platform.md)
+
 Use paired scenarios (Likely) because each configuration can be compared on matched cases. Repeat count must be chosen before final runs.
 
 ## Step-by-step build plan

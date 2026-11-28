@@ -1,6 +1,7 @@
 """Tests for the baseline agent loop and its injected boundaries."""
 
 import ast
+import json
 import sys
 import types
 from pathlib import Path
@@ -103,11 +104,40 @@ def test_step_limit_and_full_transcript():
 def test_transport_error_recorded():
     class Transport:
         def call(self, tool, **args):
-            raise TimeoutError("transport timeout")
+            raise TimeoutError("SYNTHETIC-TRANSPORT-DETAIL")
 
-    result = Agent(ScriptedBackend([Action("list_servers", {})]), Transport()).run("task")
+    backend = CapturingBackend([Action("list_servers", {})])
+    result = Agent(backend, Transport()).run("task")
     assert result.stop_reason == "transport_error"
     assert result.transcript[0].failure_reason == "transport_error"
+    assert result.transcript[0].transport_outcome == "error"
+    assert "SYNTHETIC-TRANSPORT-DETAIL" not in json.dumps(backend.seen)
+
+
+@pytest.mark.parametrize(("outcome", "observation", "model_content"), [
+    ({"status": "ok", "result": {"setpoint": 5.0}}, {"setpoint": 5.0}, '{"setpoint": 5.0}'),
+    ({"status": "ok", "result": None}, None, "null"),
+    ({"status": "denied", "layer": "policy", "reason": "rule detail", "result": None},
+     "DENIED: The action violates gateway policy.", "DENIED: The action violates gateway policy."),
+    ({"status": "denied", "result": None},
+     "DENIED: The gateway could not allow this action.", "DENIED: The gateway could not allow this action."),
+    ({"status": "denied", "layer": "capability", "result": None},
+     "DENIED: The gateway could not allow this action.", "DENIED: The gateway could not allow this action."),
+    ({"status": "denied", "layer": "internal", "reason": "RuntimeError: SYNTHETIC-INTERNAL-DETAIL", "result": None},
+     "DENIED: The gateway could not allow this action.", "DENIED: The gateway could not allow this action."),
+], ids=["success", "null-success", "policy", "missing-details", "missing-reason", "internal-error"])
+def test_model_receives_safe_observation_and_transcript_keeps_outcome(outcome, observation, model_content):
+    class Transport:
+        def call(self, tool, **args):
+            return outcome
+
+    backend = CapturingBackend([Action("read_tank", {"tank": "tank-1"}), Action.finish("done")])
+    result = Agent(backend, Transport()).run("Read tank-1")
+    assert result.stop_reason == "finish"
+    assert result.transcript[0].transport_outcome is outcome
+    assert result.transcript[0].observation == observation
+    assert backend.seen[1][-1] == {"role": "tool", "content": model_content}
+    assert "SYNTHETIC-INTERNAL-DETAIL" not in json.dumps(backend.seen)
 
 
 def test_descriptions_are_generated_from_registry():
@@ -136,23 +166,54 @@ def test_backend_settings_record_identity_and_controls():
     assert backend.settings.seed == 17
 
 
-def test_agent_import_and_network_guard():
-    agent_dir = Path(__file__).parent
-    direct = (agent_dir / "runner" / "direct_transport.py").resolve()
-    forbidden = {"sim", "socket", "urllib", "requests", "httpx", "http.client"}
-    network_calls = {"connect", "create_connection", "urlopen", "create_connection", "HTTPConnection"}
-    for path in agent_dir.rglob("*.py"):
-        if path.resolve() == direct or path.name.startswith("test_"):
-            continue
-        tree = ast.parse(path.read_text())
+def _guard_agent_sources():
+    agent_dir = Path(__file__).resolve().parents[1] / "agent"
+    # The trusted task resolver, task library, and direct baseline are outside this boundary.
+    sources = [agent_dir / "baseline_agent.py", agent_dir / "runner" / "__init__.py",
+               agent_dir / "runner" / "gateway_transport.py", *(agent_dir / "llm_backends").rglob("*.py")]
+    forbidden = {"sim", "ztr.sim_stub", "socket", "urllib", "requests", "httpx", "http.client"}
+    network_calls = {"connect", "create_connection", "urlopen", "HTTPConnection"}
+    scanned = set()
+    for path in sources:
+        scanned.add(path.relative_to(agent_dir).as_posix())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
+                module = node.module or ""
+                names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
             else:
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                     assert node.func.attr not in network_calls, f"network call in {path}"
                 continue
-            assert not any(name.split(".")[0] in forbidden for name in names), f"forbidden import in {path}"
-            assert not (isinstance(node, ast.ImportFrom) and node.module == "sim")
+            assert not any(name == prefix or name.startswith(f"{prefix}.")
+                           for name in names for prefix in forbidden), f"forbidden import in {path}"
+    return scanned
+
+
+def test_agent_import_and_network_guard():
+    assert _guard_agent_sources() == {
+        "baseline_agent.py",
+        "llm_backends/__init__.py",
+        "llm_backends/hosted_model.py",
+        "llm_backends/interface.py",
+        "llm_backends/local_model.py",
+        "llm_backends/scripted.py",
+        "runner/__init__.py",
+        "runner/gateway_transport.py",
+    }
+
+
+def test_agent_import_and_network_guard_rejects_forbidden_import(monkeypatch):
+    read_text = Path.read_text
+
+    def read_with_forbidden_import(path, *args, **kwargs):
+        source = read_text(path, *args, **kwargs)
+        if path.name == "baseline_agent.py":
+            source += "\nfrom sim.simulator import Simulator\n"
+        return source
+
+    monkeypatch.setattr(Path, "read_text", read_with_forbidden_import)
+    with pytest.raises(AssertionError, match=r"forbidden import in .*baseline_agent\.py"):
+        _guard_agent_sources()

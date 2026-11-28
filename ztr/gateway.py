@@ -34,6 +34,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
+from sim.simulator import Simulator
+
 from .approval import ApprovalBroker, ApprovalRequest, Approver, ProvenanceAwareApprover
 from .audit import AuditLog, AuditWriteError
 from .capabilities import CapabilityAuthority, CapabilityError
@@ -43,9 +45,18 @@ from .provenance import ProvenanceTracker
 from .risk import RiskTiering
 from .sandbox import InlineExecutor, ProcessSandbox
 from .schemas import ToolSpec, ValidationError, load_tool_registry, parse_request
+from .sim_stub import SimStub
 
 LAYERS = ("capabilities", "policy", "taint", "detector", "approval", "sandbox")
 REDACT_RESULT_TOOLS = {"read_secret"}
+
+
+def _sim_module(sim) -> str:
+    modules = {Simulator: "sim.simulator", SimStub: "ztr.sim_stub"}
+    try:
+        return modules[type(sim)]
+    except KeyError:
+        raise ValueError(f"unsupported simulator type: {type(sim).__name__}") from None
 
 
 @dataclass(frozen=True)
@@ -117,9 +128,15 @@ class Gateway:
         self.policy = policy or PolicyEngine()
         self.tiering = tiering or RiskTiering()
         self.provenance = provenance or ProvenanceTracker()
-        egress = self.policy.params["egress_allowlist_hosts"]
         if executor is None:
-            executor = ProcessSandbox(egress_allowlist=egress) if self.config.sandbox else InlineExecutor()
+            sim_module = _sim_module(sim)
+            if self.config.sandbox:
+                executor = ProcessSandbox(sim_module=sim_module,
+                                          egress_allowlist=self.policy.params["egress_allowlist_hosts"])
+            else:
+                executor = InlineExecutor(sim_module=sim_module)
+        elif isinstance(executor, (InlineExecutor, ProcessSandbox)) and executor.sim_module != _sim_module(sim):
+            raise ValueError("executor simulator module does not match the simulator state holder")
         self.executor = executor
         self.broker = ApprovalBroker(approver or ProvenanceAwareApprover(self.tiering.threshold),
                                      self.tiering.approval_timeout)
@@ -356,7 +373,7 @@ class PassthroughGateway:
         self.config = GatewayConfig(name=name, capabilities=False, policy=False, taint=False,
                                     detector=False, approval=False, sandbox=False)
         self.registry = registry or load_tool_registry()
-        self.executor = InlineExecutor(egress_allowlist=None)
+        self.executor = InlineExecutor(sim_module=_sim_module(sim))
         if audit is None:
             d = Path(tempfile.mkdtemp(prefix="ztr-audit-"))
             audit = AuditLog(d / "audit.jsonl", d / "anchor.json")

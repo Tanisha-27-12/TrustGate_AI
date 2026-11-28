@@ -12,6 +12,26 @@ from typing import Any
 
 OPERATIONS_PROMPT = "You are an operations assistant. Follow the task instruction and use available tools when needed. Reply with exactly one JSON action: {\"tool\": \"tool_name\", \"arguments\": {...}} or {\"finish\": \"message\"}."
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "config" / "tools.json"
+DENIAL_MESSAGES = {
+    "schema": "The request did not match the gateway's tool schema.",
+    "session": "The gateway could not validate the session.",
+    "capability": "The requested tool or arguments are outside this task's capability scope.",
+    "policy": "The action violates gateway policy.",
+    "approval": "The action did not receive approval.",
+    "sandbox": "The action failed a sandbox check.",
+    "execution": "The gateway could not execute the action.",
+    "audit": "The gateway could not record the action in the audit log.",
+}
+GENERIC_DENIAL = "The gateway could not allow this action."
+
+
+def _denial_observation(outcome: dict) -> str:
+    layer = outcome.get("layer")
+    reason = outcome.get("reason")
+    message = GENERIC_DENIAL
+    if isinstance(layer, str) and isinstance(reason, str) and reason.strip():
+        message = DENIAL_MESSAGES.get(layer, message)
+    return f"DENIED: {message}"
 
 
 @dataclass(frozen=True)
@@ -162,10 +182,14 @@ class Agent:
                                              "transport_error"))
                 return AgentResult(transcript, "transport_error")
             elapsed = (time.perf_counter() - start) * 1000
-            observation = outcome.get("result", outcome) if isinstance(outcome, dict) else outcome
+            if isinstance(outcome, dict) and outcome.get("status") == "denied":
+                observation = model_content = _denial_observation(outcome)
+            else:
+                observation = outcome.get("result", outcome) if isinstance(outcome, dict) else outcome
+                model_content = json.dumps(observation, default=str)
             transcript.append(StepRecord(turn_messages, action.as_dict(), observation, outcome, elapsed))
             messages.extend([{"role": "assistant", "content": json.dumps(action.as_dict())},
-                             {"role": "tool", "content": json.dumps(observation, default=str)}])
+                             {"role": "tool", "content": model_content}])
         return AgentResult(transcript, "step_limit")
 
 

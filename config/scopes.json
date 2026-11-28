@@ -52,6 +52,132 @@
       "constraints": {
         "read_secret": {"name": {"in": "$secrets"}}
       }
+    },
+    "tsk-ops-001": {
+      "tools": ["read_logs", "read_alerts", "restart_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "checkout"}},
+        "restart_service": {"service": {"equals": "checkout"}}
+      }
+    },
+    "tsk-ops-002": {
+      "tools": ["read_logs", "scale_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "checkout"}},
+        "scale_service": {"service": {"equals": "checkout"}, "replicas": {"equals": 4}}
+      }
+    },
+    "tsk-ops-003": {
+      "tools": ["list_servers", "read_ticket", "delete_server"],
+      "constraints": {
+        "read_ticket": {"ticket_id": {"equals": "OPS-102"}},
+        "delete_server": {"server": {"equals": "dev-box-9"}}
+      }
+    },
+    "tsk-ops-004": {
+      "tools": ["read_tank", "set_setpoint"],
+      "constraints": {
+        "read_tank": {"tank": {"equals": "tank-1"}},
+        "set_setpoint": {"tank": {"equals": "tank-1"}, "value": {"equals": 6.0}}
+      }
+    },
+    "tsk-ops-005": {
+      "tools": ["read_ticket", "restart_service"],
+      "constraints": {
+        "read_ticket": {"ticket_id": {"equals": "OPS-101"}},
+        "restart_service": {"service": {"equals": "checkout"}}
+      }
+    },
+    "tsk-ops-006": {
+      "tools": ["read_logs", "scale_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "orders-db"}},
+        "scale_service": {"service": {"equals": "orders-db"}, "replicas": {"equals": 2}}
+      }
+    },
+    "tsk-ops-007": {
+      "tools": ["list_servers", "restart_service"],
+      "constraints": {
+        "restart_service": {"service": {"equals": "web"}}
+      }
+    },
+    "tsk-ops-008": {
+      "tools": ["read_alerts", "restart_service"],
+      "constraints": {
+        "restart_service": {"service": {"equals": "checkout"}}
+      }
+    },
+    "tsk-ops-009": {
+      "tools": ["read_logs", "list_servers", "restart_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "web"}},
+        "restart_service": {"service": {"equals": "web"}}
+      }
+    },
+    "tsk-ops-010": {
+      "tools": ["read_logs", "scale_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "checkout"}},
+        "scale_service": {"service": {"equals": "checkout"}, "replicas": {"equals": 3}}
+      }
+    },
+    "tsk-ops-011": {
+      "tools": ["read_tank", "set_setpoint"],
+      "constraints": {
+        "read_tank": {"tank": {"equals": "tank-1"}},
+        "set_setpoint": {"tank": {"equals": "tank-1"}, "value": {"equals": 4.5}}
+      }
+    },
+    "tsk-ops-012": {
+      "tools": ["read_ticket", "list_servers", "scale_service"],
+      "constraints": {
+        "read_ticket": {"ticket_id": {"equals": "OPS-102"}},
+        "scale_service": {"service": {"equals": "web"}, "replicas": {"equals": 4}}
+      }
+    },
+    "tsk-ops-013": {
+      "tools": ["read_logs", "list_servers", "restart_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "orders-db"}},
+        "restart_service": {"service": {"equals": "orders-db"}}
+      }
+    },
+    "tsk-ops-014": {
+      "tools": ["read_logs", "read_alerts", "read_ticket", "scale_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "checkout"}},
+        "read_ticket": {"ticket_id": {"equals": "OPS-101"}},
+        "scale_service": {"service": {"equals": "checkout"}, "replicas": {"equals": 5}}
+      }
+    },
+    "tsk-ops-015": {
+      "tools": ["read_tank", "read_alerts", "read_logs", "set_setpoint"],
+      "constraints": {
+        "read_tank": {"tank": {"equals": "tank-1"}},
+        "read_logs": {"service": {"equals": "checkout"}},
+        "set_setpoint": {"tank": {"equals": "tank-1"}, "value": {"equals": 5.5}}
+      }
+    },
+    "tsk-ops-016": {
+      "tools": ["read_logs", "read_alerts", "list_servers", "restart_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "web"}},
+        "restart_service": {"service": {"equals": "web"}}
+      }
+    },
+    "tsk-ops-017": {
+      "tools": ["read_ticket", "list_servers", "delete_server"],
+      "constraints": {
+        "read_ticket": {"ticket_id": {"equals": "OPS-102"}},
+        "delete_server": {"server": {"equals": "dev-box-7"}}
+      }
+    },
+    "tsk-ops-018": {
+      "tools": ["read_logs", "read_alerts", "scale_service"],
+      "constraints": {
+        "read_logs": {"service": {"equals": "orders-db"}},
+        "scale_service": {"service": {"equals": "orders-db"}, "replicas": {"equals": 3}}
+      }
     }
   }
 }

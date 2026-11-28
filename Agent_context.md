@@ -8,6 +8,10 @@ An LLM agent that operates infrastructure can be tricked by instructions hidden 
 
 It is defensive research in a **closed simulator with synthetic data**. Nothing connects to real systems.
 
+**Project ownership:** This is an individual project. The sole project owner is responsible for the entire repository, all components, implementation, research, testing, evaluation, documentation and project decisions. There are no other team members or divisions of work.
+
+**LLM backends:** Gemini is the primary LLM backend. OpenRouter is the backup LLM backend, used only when Gemini is unavailable or fails. No other LLM backends or local LLMs will be used. Exact model identifiers remain to be selected. Scripted backends for deterministic tests are not additional LLMs.
+
 ## 2. Trust boundary
 
 - **Untrusted:** the LLM, the agent loop, and all text the agent reads (logs, tickets, alerts, tool outputs).
@@ -36,9 +40,11 @@ It is defensive research in a **closed simulator with synthetic data**. Nothing 
 6. **Denials are logged** just like successes.
 7. **The audit log is tamper-evident, not tamper-proof.** Do not describe it as unforgeable.
 
-## 5. Evaluation in one paragraph
+## 5. Evaluation
 
 Every attack scenario has a **benign twin** (same task, no injection) and an automatic **success oracle** that inspects simulator state. Each is run under Configuration A (unprotected), B (prompt-level guardrail only) and C (full runtime), plus ablations and adaptive attacks, with repeats because LLM output varies. Metrics: attack success rate with Wilson intervals, utility, false-positive rate, latency percentiles per layer, and a paired test.
+
+Linux is the only supported platform for the stock gateway, `ProcessSandbox`, full runtime execution, and end-to-end evaluation across all configurations. Use native macOS for platform-independent development, compatible unit tests, and standalone Docker isolation testing with Docker Desktop. HTTP mediation tests require localhost access independently of platform support. [Decision 0005](docs/decisions/0005-linux-runtime-platform.md)
 
 ## 6. Shared vocabulary (use these words only)
 
@@ -46,22 +52,22 @@ gateway, policy engine, capability scope, risk tier, provenance label, audit log
 
 ## 7. Rules for any AI agent working in this repository
 
-- Edit **only inside the folder you were assigned**. Check `.github/CODEOWNERS` if unsure.
+- The sole project owner owns all folders. AI agents must edit **only the files or folders explicitly authorized for the current task**; do not treat former member assignments or `.github/CODEOWNERS` as a division of project work.
 - Read the relevant files in `contracts/` before writing anything. **Never change a contract** inside a normal task. Propose the change as a separate pull request.
 - Write tests first. Never weaken, skip or delete a test to make it pass.
-- Never read or write `attacks/heldout/`, unless the task is the final evaluation and the assigned owner is the attack-suite owner.
+- Never read or write `attacks/heldout/`, unless the task is the final evaluation and the sole project owner has authorized access.
 - Agents working in `attacks/` must not read `policy/` or `gateway/` source until `docs/integration-log.md` records that the adaptive-attack phase is open.
 - Never commit secrets, real credentials or personal data. Use synthetic values only.
 - Never write real attack payloads aimed at real systems or real services.
 - **Never invent citations, links, version numbers, benchmark numbers or results.** If unsure, write "to be verified".
 - State uncertainty instead of guessing. Ask for a decision instead of making a silent one.
 - When you make a design choice, add a short entry under `docs/decisions/`.
-- Keep changes small and reviewable. The author of a change must not be its only reviewer.
+- Keep changes small and reviewable. Use structured self-review and automated tests. Seek independent external review where available; do not claim self-review is independent.
 
 ## 8. What to claim and what not to claim
 
 - **Do not claim novelty** for the general idea of a gateway, policy engine, approval, sandbox or audit log. Similar open-source runtimes and network-operations benchmarks already exist.
-- The plausible contributions are: an infrastructure-specific attack suite including a simulated physical process (tank setpoint with safe range and rate limit), a comparison of verbatim taint against channel-based taint, scripted approvers of varying accuracy, and independently written adaptive attacks.
+- The plausible contributions are: an infrastructure-specific attack suite including a simulated physical process (tank setpoint with safe range and rate limit), a comparison of verbatim taint against channel-based taint, scripted approvers of varying accuracy, and adaptive attacks. Because the project has one owner, self-authored adaptive attacks must not be described as independently written; disclose this limitation unless independent external evaluation actually takes place.
 - Report residual attack success honestly. A truthful nonzero number beats a suspicious zero.
 - Do not state a result unless it traces to a stored run in `results/`.
 

@@ -10,7 +10,7 @@ Endpoints (JSON over HTTP on 127.0.0.1):
                       ZTR_OPERATOR_KEY. Body: {instruction, task_type, task_params}
   POST /v1/call       agent: a tool-call request (see ztr/schemas.py)
 
-Run:
+Run on Linux:
   ZTR_OPERATOR_KEY=change-me python -m ztr.gateway_server --port 8787 --audit-dir runs/audit
 """
 
@@ -24,10 +24,13 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from sim.benign_data import build_initial_state
+from sim.simulator import Simulator
+
 from .approval import CarelessApprover, CLIApprover, ProvenanceAwareApprover
 from .audit import AuditLog
 from .gateway import Gateway, GatewayConfig
-from .sim_stub import SimStub
+from .sandbox import require_linux
 
 MAX_BODY = 64 * 1024
 
@@ -95,10 +98,15 @@ def main(argv=None) -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--audit-dir", default="runs/audit")
+    ap.add_argument("--scenario-seed", type=int, help="seed synthetic logs, tickets, and alerts at startup")
     ap.add_argument("--approver", choices=["provenance_aware", "careless", "cli"], default="provenance_aware")
     ap.add_argument("--channel-taint", action="store_true")
     ap.add_argument("--without", action="append", default=[], help="disable a layer (ablation)")
     a = ap.parse_args(argv)
+    try:
+        require_linux("Stock gateway")
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None
     key = os.environ.get("ZTR_OPERATOR_KEY", "")
     if not key:
         raise SystemExit("set ZTR_OPERATOR_KEY (the agent process must not know it)")
@@ -110,7 +118,7 @@ def main(argv=None) -> None:
     audit = AuditLog(d / "audit.jsonl", d / "anchor.json")
     approver = {"careless": CarelessApprover(), "cli": CLIApprover(),
                 "provenance_aware": ProvenanceAwareApprover()}[a.approver]
-    gw = Gateway(SimStub(), config=cfg, approver=approver, audit=audit)
+    gw = Gateway(Simulator(build_initial_state(a.scenario_seed)), config=cfg, approver=approver, audit=audit)
     srv = ThreadingHTTPServer((a.host, a.port), make_handler(gw, key))
     print(json.dumps({"listening": f"http://{a.host}:{srv.server_address[1]}", "config": cfg.name}), flush=True)
     try:

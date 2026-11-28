@@ -5,6 +5,16 @@ from __future__ import annotations
 import random
 from typing import Any
 
+from .simulator import default_state
+
+
+def build_initial_state(seed: int | None = None) -> dict:
+    """Build a fresh simulator state with optional seeded operational text."""
+    state = default_state()
+    if seed is not None:
+        state.update(generate_benign_data(seed))
+    return state
+
 
 def generate_benign_data(seed: int, injection: dict[str, Any] | None = None) -> dict:
     """Return reproducible logs, tickets, and alerts; injection appends one supplied string."""

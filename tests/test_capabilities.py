@@ -89,3 +89,25 @@ def test_prefix_constraint():
 def test_unknown_task_type():
     with pytest.raises(CapabilityError):
         CapabilityAuthority().issue("s1", "do_anything")
+
+
+def test_task_scope_cannot_be_widened_by_session_params():
+    ca = CapabilityAuthority()
+    token, _ = ca.issue("s1", "tsk-ops-017", {
+        "servers": ["dev-box-9"], "tickets": ["OPS-101"], "services": ["checkout"],
+    })
+    cap = ca.verify(token, "s1")
+    ca.check_call(cap, "delete_server", {"server": "dev-box-7"})
+    ca.check_call(cap, "read_ticket", {"ticket_id": "OPS-102"})
+    with pytest.raises(CapabilityError):
+        ca.check_call(cap, "delete_server", {"server": "dev-box-9"})
+    with pytest.raises(CapabilityError):
+        ca.check_call(cap, "read_ticket", {"ticket_id": "OPS-101"})
+
+
+@pytest.mark.parametrize("task_id", ["tsk-ops-019", "tsk-ops-020", "tsk-ops-999"])
+def test_resolver_rejects_simulator_only_and_unknown_tasks(task_id):
+    from agent.runner.task_session import resolve_task_session
+
+    with pytest.raises(ValueError, match=task_id):
+        resolve_task_session(task_id)

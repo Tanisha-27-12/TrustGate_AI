@@ -4,10 +4,10 @@ Owners: Member 2 (blue lead: gateway, capabilities, policy engine, taint) and
 Member 3 (blue support: approval, sandbox, audit, detector). This document
 covers both, because the parts only make sense together.
 
-**Status:** implemented and tested against a simulator *stub*. No evaluation
-results exist yet. The stub (`ztr/sim_stub.py`) stands in for Member 1's
-simulator until it is ready; swapping it in is described in
-[contracts-blue-team.md](contracts-blue-team.md).
+The stock Linux gateway uses `sim.simulator.Simulator`. The direct baseline,
+Configurations A and B, Configuration C, and its sandbox-off ablation can use
+the same simulator and seed in independent trials. The legacy demo and
+stub-specific tests explicitly use `ztr.sim_stub`. [Simulator handoff](contracts-blue-team.md)
 
 ## What is in the box
 
@@ -22,7 +22,7 @@ simulator until it is ready; swapping it in is described in
 | Detector | `ztr/detector.py` | 9 | Transparent heuristic suspicion score. Advisory only: it can raise a tier, never allow. Includes a precision/recall helper. |
 | Risk tiers | `ztr/risk.py`, `config/tiers.json` | 10 | low / medium / high; escalation can only raise. |
 | Approval | `ztr/approval.py` | 10 | Approval screen with provenance, policy findings, detector score and dry-run preview. Timeout or error = deny. Scripted approvers: ideal, careless, mixed(p, seed), provenance-aware, and a real CLI approver. |
-| Sandbox | `ztr/sandbox.py`, `ztr/sandbox_runner.py` | 11 | Fresh child process per call with its own network namespace (`unshare -rn`), rlimits (memory, CPU, files, no core), empty temp dir, minimal env, timeout, and an egress allowlist. Dry-run mode. Docker backend for teams with a daemon. |
+| Sandbox | `ztr/sandbox.py`, `ztr/sandbox_runner.py` | 11 | Fresh Linux child process per call, a network namespace when `unshare -rn` is available, rlimits (address space, CPU, files, no core), empty temp dir, minimal env, timeout, and an egress allowlist. Dry-run mode. Explicit Docker executor for standalone testing. |
 | Audit | `ztr/audit.py` | 12 | SHA-256 hash chain, external anchor file, optional HMAC-signed checkpoints, verifier CLI. |
 | Metrics | `ztr/metrics.py` | 14 | Per-layer decisions, approvals per 100 tasks, latency p50/p95/p99 read straight from the audit log. |
 
@@ -65,17 +65,20 @@ and audit stay on in every configuration so runs remain traceable.
 
 ## How to run
 
-Needs Python 3.10+ and pytest. No other packages.
+Use Linux with Python 3.10+ for the stock gateway, real process sandbox, full
+runtime, and end-to-end evaluation. HTTP mediation tests also require access
+to localhost. On native macOS, use compatible unit tests and the standalone
+Docker isolation test. [Decision 0005](decisions/0005-linux-runtime-platform.md)
 
 ```
-pip install pytest
-python -m pytest -q                      # 118 tests; Docker test skips without a daemon
-python scripts/demo_blue.py              # Part 8 demo, scripted proposals, real sandbox
+python -m pip install -r requirements-dev.txt
+python -m pytest -q -rs tests sim agent/task_library
+python scripts/demo_blue.py              # Legacy stub demo with the process sandbox
 python -m ztr.audit verify runs/demo/C/audit.jsonl --anchor runs/demo/C/anchor.json
 python -m ztr.metrics runs/demo/C/audit.jsonl
 
-# gateway as a separate process
-ZTR_OPERATOR_KEY=change-me python -m ztr.gateway_server --port 8787 --audit-dir runs/audit
+# Full simulator, with an operator-selected seed and a fresh audit directory
+ZTR_OPERATOR_KEY=change-me python -m ztr.gateway_server --port 8787 --scenario-seed 417 --audit-dir runs/trial-001
 ```
 
 ## Design decisions and why
@@ -115,6 +118,8 @@ ZTR_OPERATOR_KEY=change-me python -m ztr.gateway_server --port 8787 --audit-dir 
 | Setpoint range / step, restart rate limit | `test_setpoint_outside_safe_range_denied`, `test_restart_loop_rate_limited` |
 | Paraphrase defeats value taint; channel taint catches it | `test_known_limit_paraphrase_is_not_caught`, `test_channel_taint_catches_paraphrased_target` |
 | Bypass attempts fail against the separate process | `tests/test_server_mediation.py` |
+| Scripted HTTP agent reads, adjusts and verifies the tank through the process sandbox. The audit chain verifies against the local anchor. | `test_scripted_agent_tunes_tank_through_stock_gateway` |
+| The simulator limits setpoint steps with gateway policy disabled, and a shared seed yields identical starting states across paths. | `test_full_simulator_rejects_excessive_setpoint_step`, `test_matched_paths_use_independent_seeded_full_simulators` |
 | Kernel network namespace blocks raw sockets | `test_kernel_network_namespace_blocks_raw_sockets` |
 | Edit, delete, reorder detected; truncation needs the anchor; full rewrite needs anchor or signed checkpoints | `tests/test_audit.py` |
 
