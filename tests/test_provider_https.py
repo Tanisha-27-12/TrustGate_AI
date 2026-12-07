@@ -323,17 +323,27 @@ def test_invalid_framing_and_limits_are_terminal_safe_errors(transport, workers,
 
 
 def test_connection_failure_is_transient_and_does_not_retry_address(transport, workers, monkeypatch):
-    # Hold an unlistening socket to keep its port unavailable until the attempt ends.
+    # A merely bound, unlistening TCP socket times out on macOS. Make the first
+    # connect fail deterministically and reject any retry or different address.
     with socket.socket() as refused, socket.socket() as second:
         refused.bind(("127.0.0.1", 0))
+        refused_address = refused.getsockname()
         second.bind(("127.0.0.1", 0))
         second.listen()
         second.settimeout(0.1)
-        route_worker(monkeypatch, transport, {GEMINI_HOST: refused.getsockname()}, setup=f"""
+        route_worker(monkeypatch, transport, {GEMINI_HOST: refused_address}, setup=f"""
 first = socket.getaddrinfo
 socket.getaddrinfo = lambda host, port, *args, **kwargs: (
     first(host, port, *args, **kwargs) + getaddrinfo('127.0.0.1', {second.getsockname()[1]}, *args, **kwargs)
 )
+first_address = ('127.0.0.1', {refused_address[1]})
+connect_attempts = []
+def refuse_first_address(self, address):
+    if address != first_address or connect_attempts:
+        raise AssertionError('unexpected or repeated connection address')
+    connect_attempts.append(address)
+    raise ConnectionRefusedError()
+socket.socket.connect = refuse_first_address
 """)
         with pytest.raises(ConnectionError, match="^provider connection failed$"):
             send(transport)

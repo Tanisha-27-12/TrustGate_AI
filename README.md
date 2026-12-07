@@ -56,6 +56,11 @@ python -m pytest -q -rs tests sim agent/task_library
 git diff --check
 ```
 
+## Runtime Observatory
+
+The local React app runs matched scripted A/B/C comparisons and replays
+the verified public release evidence. [Setup and presenter walkthrough](frontend/README.md)
+
 ## Evidence and evaluation
 
 The signed path registers proposals before sending them over loopback. A
