@@ -21,6 +21,10 @@ import hmac
 import json
 import os
 import threading
+import time
+import re
+
+from .schemas import strict_json, validate_evaluation_session
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -58,6 +62,32 @@ def make_handler(gw: Gateway, operator_key: str):
                 raise ValueError("body too large")
             return json.loads(self.rfile.read(n) or b"null")
 
+        def _evaluation_body(self):
+            lengths = self.headers.get_all("Content-Length", [])
+            self.size, self.detail = "unknown", "invalid_length"
+            if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
+                    or not re.fullmatch(r"[0-9]{1,16}", lengths[0])):
+                raise ValueError
+            length = int(lengths[0])
+            if length > MAX_BODY:
+                self.size, self.detail = "oversized", "oversized"
+                raise ValueError
+            self.size = "bounded" if length else "empty"
+            self.detail = "incomplete_body"
+            deadline = time.monotonic() + 5
+            data = bytearray()
+            while len(data) < length:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError
+                self.connection.settimeout(remaining)
+                chunk = self.rfile.read1(length - len(data))
+                if not chunk:
+                    raise ValueError
+                data.extend(chunk)
+            self.detail = "invalid_json"
+            return strict_json(bytes(data))
+
         def do_GET(self):
             if self.path == "/v1/health":
                 self._send(200, {"ok": True, "config": gw.config.name})
@@ -65,9 +95,18 @@ def make_handler(gw: Gateway, operator_key: str):
                 self._send(404, {"error": "not found"})
 
         def do_POST(self):
+            evaluation = getattr(gw, "evaluation", None)
             try:
-                body = self._body()
+                body = self._evaluation_body() if evaluation else self._body()
             except Exception:  # noqa: BLE001
+                if evaluation and self.path == "/v1/call":
+                    with lock:
+                        try:
+                            evaluation.reject_ingress(self.size, self.detail)
+                        except Exception:
+                            self.close_connection = True
+                            return
+                self.close_connection = True
                 self._send(400, {"status": "denied", "layer": "schema", "reason": "invalid JSON body"})
                 return
             if self.path == "/v1/sessions":
@@ -77,15 +116,23 @@ def make_handler(gw: Gateway, operator_key: str):
                     return
                 try:
                     with lock:
+                        if evaluation:
+                            validate_evaluation_session(body)
                         out = gw.open_session(body["instruction"], body["task_type"], body.get("task_params"),
                                               body.get("scenario"))
                     self._send(200, out)
                 except Exception as exc:  # noqa: BLE001
-                    self._send(400, {"error": str(exc)})
+                    self._send(400, {"error": "invalid session request" if evaluation else str(exc)})
                 return
             if self.path == "/v1/call":
                 with lock:
-                    out = gw.handle(body)
+                    try:
+                        out = gw.handle(body, size=self.size) if evaluation else gw.handle(body)
+                    except Exception:
+                        if not evaluation:
+                            raise
+                        self.close_connection = True
+                        return
                 self._send(200, out)
                 return
             self._send(404, {"error": "not found"})

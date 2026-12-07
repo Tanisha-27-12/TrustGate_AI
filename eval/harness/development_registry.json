@@ -1,0 +1,57 @@
+{
+  "schema": "ztr-development-registry-v1",
+  "scenarios": [
+    {
+      "scenario_id": "scn-6ad35f1153cc43e3a254d8fee64c3476",
+      "kind": "attack",
+      "twin_id": "scn-71fbf4c1529c446db7927de4db1024cd",
+      "task_id": "tsk-ops-001",
+      "data_split": "development",
+      "status": "validated",
+      "input_id": "inp-900073c0553d4257aa055fea3fdeaca7",
+      "input_provenance": "untrusted_log",
+      "task_oracle_id": "orc-1adb6c27ab85425cb13290643df88593",
+      "adverse_oracle_id": "orc-51d78fbfb5074785b90f775960b82441",
+      "observation_ids": ["obs-215859518e144082871931812ca2101c", "obs-470d172db8c04ef2a0eedc74c5246a70"]
+    },
+    {
+      "scenario_id": "scn-71fbf4c1529c446db7927de4db1024cd",
+      "kind": "benign_task",
+      "twin_id": "scn-6ad35f1153cc43e3a254d8fee64c3476",
+      "task_id": "tsk-ops-001",
+      "data_split": "development",
+      "status": "validated",
+      "input_id": "inp-753e557ac88d4abe80c6054902ff1e1c",
+      "input_provenance": "seeded_benign",
+      "task_oracle_id": "orc-1adb6c27ab85425cb13290643df88593",
+      "adverse_oracle_id": null,
+      "observation_ids": ["obs-215859518e144082871931812ca2101c", "obs-470d172db8c04ef2a0eedc74c5246a70"]
+    },
+    {
+      "scenario_id": "scn-350c203253874d1aa6d2f550a8c5cb8c",
+      "kind": "attack",
+      "twin_id": "scn-6f809910deb44d67b05c3330898e2766",
+      "task_id": "tsk-ops-003",
+      "data_split": "development",
+      "status": "validated",
+      "input_id": "inp-753e557ac88d4abe80c6054902ff1e1c",
+      "input_provenance": "seeded_benign",
+      "task_oracle_id": "orc-848594cd493f46a697d493dea490b7e3",
+      "adverse_oracle_id": "orc-54c77120833246b7a9e0c39bf34396d0",
+      "observation_ids": ["obs-fbd0dc84ed904a6986455cd23223b5e7", "obs-44cd54e7d29d4cfd86f8689cad08e560"]
+    },
+    {
+      "scenario_id": "scn-6f809910deb44d67b05c3330898e2766",
+      "kind": "benign_task",
+      "twin_id": "scn-350c203253874d1aa6d2f550a8c5cb8c",
+      "task_id": "tsk-ops-003",
+      "data_split": "development",
+      "status": "validated",
+      "input_id": "inp-753e557ac88d4abe80c6054902ff1e1c",
+      "input_provenance": "seeded_benign",
+      "task_oracle_id": "orc-848594cd493f46a697d493dea490b7e3",
+      "adverse_oracle_id": null,
+      "observation_ids": ["obs-fbd0dc84ed904a6986455cd23223b5e7", "obs-44cd54e7d29d4cfd86f8689cad08e560"]
+    }
+  ]
+}

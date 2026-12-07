@@ -4,6 +4,7 @@ import ast
 import json
 import sys
 import types
+from importlib.util import resolve_name
 from pathlib import Path
 
 import pytest
@@ -168,20 +169,28 @@ def test_backend_settings_record_identity_and_controls():
 
 def _guard_agent_sources():
     agent_dir = Path(__file__).resolve().parents[1] / "agent"
-    # The trusted task resolver, task library, and direct baseline are outside this boundary.
+    # The trusted trial runner, task resolver, task library, and direct baseline are outside this boundary.
     sources = [agent_dir / "baseline_agent.py", agent_dir / "runner" / "__init__.py",
-               agent_dir / "runner" / "gateway_transport.py", *(agent_dir / "llm_backends").rglob("*.py")]
-    forbidden = {"sim", "ztr.sim_stub", "socket", "urllib", "requests", "httpx", "http.client"}
+               agent_dir / "runner" / "gateway_transport.py", agent_dir / "runner" / "trial_agent.py",
+               agent_dir / "runner" / "trial_ipc.py",
+               *(agent_dir / "llm_backends").rglob("*.py")]
+    forbidden = {"sim", "ztr.sim_stub", "ztr.gateway", "ztr.gateway_server", "ztr.audit",
+                 "agent.runner.trial_runner", "agent.runner.task_session", "agent.runner.direct_transport",
+                 "agent.task_library", "socket", "urllib", "requests", "httpx", "http.client"}
     network_calls = {"connect", "create_connection", "urlopen", "HTTPConnection"}
     scanned = set()
     for path in sources:
-        scanned.add(path.relative_to(agent_dir).as_posix())
+        relative = path.relative_to(agent_dir)
+        scanned.add(relative.as_posix())
+        package = ".".join(("agent", *relative.parts[:-1]))
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
                 module = node.module or ""
+                if node.level:
+                    module = resolve_name("." * node.level + module, package)
                 names = [module, *(f"{module}.{alias.name}" for alias in node.names)]
             else:
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
@@ -202,18 +211,23 @@ def test_agent_import_and_network_guard():
         "llm_backends/scripted.py",
         "runner/__init__.py",
         "runner/gateway_transport.py",
+        "runner/trial_agent.py",
+        "runner/trial_ipc.py",
     }
 
 
-def test_agent_import_and_network_guard_rejects_forbidden_import(monkeypatch):
+@pytest.mark.parametrize("filename", ["baseline_agent.py", "trial_agent.py", "trial_ipc.py"])
+def test_agent_import_and_network_guard_rejects_forbidden_import(monkeypatch, filename):
     read_text = Path.read_text
+    forbidden_import = ("from . import trial_runner" if filename.startswith("trial_")
+                        else "from sim.simulator import Simulator")
 
     def read_with_forbidden_import(path, *args, **kwargs):
         source = read_text(path, *args, **kwargs)
-        if path.name == "baseline_agent.py":
-            source += "\nfrom sim.simulator import Simulator\n"
+        if path.name == filename:
+            source += f"\n{forbidden_import}\n"
         return source
 
     monkeypatch.setattr(Path, "read_text", read_with_forbidden_import)
-    with pytest.raises(AssertionError, match=r"forbidden import in .*baseline_agent\.py"):
+    with pytest.raises(AssertionError, match=rf"forbidden import in .*{filename}"):
         _guard_agent_sources()

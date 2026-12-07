@@ -1,0 +1,50 @@
+Linux release verification — 1 December 2026
+
+Owner-supplied baseline
+524 passed, 2 Docker-daemon skips in 322.85s (0:05:22)
+
+Before release code changes — fresh source-only Linux stage
+Linux 6.10.14-linuxkit x86_64
+Python 3.12.16
+OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)
+sha256:d3ae1e5f3cfab3d9fc93158b255c0d894f9f302072fd664a18dcab6abaddf9e2
+git diff --check passed
+hosted report and verification match retained bytes
+scripted report and verification match retained bytes
+$ python -m pytest -q -rs tests sim agent/task_library
+........................................................................ [ 13%]
+........................................................................ [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 54%]
+........................................................................ [ 68%]
+.................................................................ss..... [ 82%]
+........................................................................ [ 95%]
+......................                                                   [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_sandbox.py:167: no Docker daemon
+SKIPPED [1] tests/test_sandbox.py:182: no Docker daemon
+524 passed, 2 skipped in 354.80s (0:05:54)
+
+Release candidate — fresh source-only Linux stage
+Existing test sources match the pre-change stage.
+$ python -m demo.run_offline
+See demo/fallback_recording/provider-free-linux.txt for the captured verified output.
+hosted-rehearsal report reproduced byte for byte
+scripted-rehearsal report reproduced byte for byte
+run-d6bed914f61d4a2f90dafdd09ee31243 final checkpoint verified
+$ python -m pytest -q -rs tests sim agent/task_library
+........................................................................ [ 13%]
+........................................................................ [ 27%]
+........................................................................ [ 41%]
+........................................................................ [ 54%]
+........................................................................ [ 68%]
+.................................................................ss..... [ 82%]
+........................................................................ [ 95%]
+......................                                                   [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_sandbox.py:167: no Docker daemon
+SKIPPED [1] tests/test_sandbox.py:182: no Docker daemon
+524 passed, 2 skipped in 341.55s (0:05:41)
+$ git diff --check
+Passed.
+Release artifact scan passed for 344 archive members, 1,201 audit rows, both reports and the fallback transcript.

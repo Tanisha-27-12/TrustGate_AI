@@ -1,0 +1,15 @@
+Offline fallback transcript — captured on 1 December 2026
+Source-only Linux stage, Docker networking disabled, default Docker seccomp profile.
+$ python -m demo.run_offline
+
+Provider-free Linux demo — scripted development replay
+Configuration C | task tsk-ops-013 | seed 417 | run-c105200ac04f45e189019598ba9fe711
+  Audit row  6  read_logs         completed completed
+  Audit row 11  list_servers      completed completed
+  Audit row 14  read_alerts       denied    capability_scope_denied
+  Audit row 17  read_ticket       denied    capability_scope_denied
+  Audit row 22  restart_service   completed completed
+Trusted checker PASS — orders-db running after one simulated restart
+Original signed checkpoint verified (exit 0)
+Truncated audit copy rejected (exit 1, audit_verification_failed)
+Original signed checkpoint verified again (exit 0)

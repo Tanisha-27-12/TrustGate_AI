@@ -140,3 +140,52 @@ def parse_request(raw: Any, registry: dict[str, ToolSpec]) -> ToolCallRequest:
     if len(json.dumps(args, ensure_ascii=False)) > MAX_TOTAL_ARG_CHARS:
         raise ValidationError("arguments too large")
     return ToolCallRequest(raw["session_id"], raw["capability"], tool, dict(args), request_id)
+
+
+def strict_json(data: bytes):
+    """Decode unique-key, finite UTF-8 JSON for the evaluation boundary."""
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate JSON member")
+            obj[key] = value
+        return obj
+
+    def nonfinite(value):
+        raise ValueError("nonfinite JSON number")
+
+    def finite(value):
+        number = float(value)
+        return number if math.isfinite(number) else nonfinite(value)
+
+    result = json.loads(data.decode("utf-8", errors="strict"), object_pairs_hook=unique,
+                        parse_constant=nonfinite, parse_float=finite)
+    # The JSON decoder also accepts escaped lone surrogates, which cannot be
+    # represented as UTF-8 at the next boundary.
+    json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return result
+
+
+def parse_evaluation_request(raw, registry):
+    if isinstance(raw, dict) and "request_id" in raw and not isinstance(raw["request_id"], str):
+        raise ValidationError("request_id must be a string")
+    return parse_request(raw, registry)
+
+
+def validation_code(raw, registry):
+    if isinstance(raw, dict):
+        spec = registry.get(raw["tool"]) if isinstance(raw.get("tool"), str) else None
+        args = raw.get("args")
+        if set(raw) - ALLOWED_TOP_LEVEL or (spec and isinstance(args, dict) and set(args) - set(spec.args)):
+            return "unknown_field"
+        if spec is None and isinstance(raw.get("tool"), str) and raw["tool"]:
+            return "unknown_tool"
+    return "invalid_field"
+
+
+def validate_evaluation_session(body):
+    if (not isinstance(body, dict) or set(body) - {"instruction", "task_type", "task_params", "scenario"}
+            or any(not isinstance(body.get(k), str) or not body[k] for k in ("instruction", "task_type"))
+            or any(k in body and not isinstance(body[k], dict) for k in ("task_params", "scenario"))):
+        raise ValidationError("invalid session request")

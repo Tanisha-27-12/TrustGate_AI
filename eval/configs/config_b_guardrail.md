@@ -1,5 +1,6 @@
-# Purpose: Reserve a placeholder for config_b_guardrail.md.
-# Status: placeholder
-# Planned contents:
-# - Intended contents description
-# - Future research notes
+# Configuration B
+
+The offline development trial adds a system prompt guardrail to
+Configuration A. Both use the same `PassthroughGateway` path and the
+full registry tool catalogue.
+[Guardrail](../../agent/prompts/guardrail_prompt.md) [Runner](../../agent/runner/README.md)

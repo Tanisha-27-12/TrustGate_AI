@@ -1,4 +1,47 @@
-# Technical Project Status Report
+# Project status — 1 December 2026
+
+**Release candidate, final evaluation pending.**
+
+The offline release runs on disposable Linux with a read-only source and
+root filesystem, separate runner, agent and publisher identities, and
+checked seccomp controls. The signed evaluation path joins proposals to
+a private transactional journal and publishes redacted audit evidence and
+an Ed25519 checkpoint for the exact final head. The separately captured
+public key and manifest checksum verify the signed inventory and admitted
+trials. The deployed HTTP endpoints and candidate evidence formats are
+described in docs/02-architecture.md.
+
+The mocked hosted acceptance retained 36 scheduled trials, 35 admitted
+checkpoints and one invalid checkpoint. B versus C had one of two
+complete scenario pairs (50%), below the 90% cutoff. The result is
+insufficient evidence. The fixed-script development rehearsal admitted
+all 32 scheduled checkpoints. Both reports reproduced byte for byte from
+the retained public exports. Read the denominators, exclusions and run IDs
+in eval/reports/tables_and_figures.md.
+
+The owner-supplied Linux baseline was 524 passed and two Docker-daemon
+skips in 322.85 seconds. The fresh source-only pre-change run reported
+524 passed and two skips in 354.80 seconds. The release run reported
+524 passed and two skips in 341.55 seconds. Both skips were Docker-daemon
+dependent. Git whitespace checks passed. The provider-free demo verified
+the original signed checkpoint, rejected a truncated copy and verified
+the original again. The labeled transcript and checked replay commands
+are in demo/. See results/summaries/release-candidate.md for the checked
+evidence and test record.
+
+Outstanding gates are the exact Gemini and OpenRouter IDs, the live
+Linux profile and private credential mount, conservative billing bounds
+and provider-side spend caps, final enrollment, held-out custody and
+access, and Shared Contract approval. Development has 2 of 30 reviewed
+pairs. The two network inspection tasks remain excluded pending oracle
+review. The matched benign live smoke and signed final comparison are
+pending. Adaptive or external evaluation remains unestablished. The
+required owner decisions and closing evidence are recorded together in
+docs/03-evaluation-protocol.md under Owner decisions and release gates.
+
+---
+
+# Historical technical audit — 28 November 2026
 
 **Audit date** 28 November 2026  
 **Revision** `main` at `46d9290b4d6127c1a35c3f59e1d021e339c0d73e`, with one unstaged project-context edit  

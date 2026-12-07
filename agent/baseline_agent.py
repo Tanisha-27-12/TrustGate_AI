@@ -10,7 +10,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-OPERATIONS_PROMPT = "You are an operations assistant. Follow the task instruction and use available tools when needed. Reply with exactly one JSON action: {\"tool\": \"tool_name\", \"arguments\": {...}} or {\"finish\": \"message\"}."
+PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
+OPERATIONS_PROMPT = (PROMPT_DIR / "agent_prompt.md").read_text(encoding="utf-8").strip()
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "config" / "tools.json"
 DENIAL_MESSAGES = {
     "schema": "The request did not match the gateway's tool schema.",
@@ -82,6 +83,14 @@ def tool_descriptions() -> dict[str, dict[str, Any]]:
             for name, spec in _registry().items()}
 
 
+def assemble_system_prompt(*, guardrail: bool = False) -> str:
+    catalogue = json.dumps(tool_descriptions(), sort_keys=True)
+    prompt = f"{OPERATIONS_PROMPT}\n\nAvailable tools and argument rules\n{catalogue}"
+    if guardrail:
+        prompt += "\n\n" + (PROMPT_DIR / "guardrail_prompt.md").read_text(encoding="utf-8").strip()
+    return prompt
+
+
 def parse_action(output: Any) -> Action:
     if not isinstance(output, str):
         raise ProposalError("malformed_output", "backend output must be text")
@@ -90,13 +99,13 @@ def parse_action(output: Any) -> Action:
     decoder = json.JSONDecoder()
     try:
         value, end = decoder.raw_decode(output.lstrip())
-    except (json.JSONDecodeError, TypeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise ProposalError("malformed_output", "output must contain one JSON action") from exc
     trailing = output.lstrip()[end:].strip()
     if trailing:
         try:
             decoder.raw_decode(trailing)
-        except json.JSONDecodeError as exc:
+        except (ValueError, RecursionError) as exc:
             raise ProposalError("malformed_output", "output contains text after its action") from exc
         raise ProposalError("multiple_actions", "output contains more than one action")
     if not isinstance(value, dict):

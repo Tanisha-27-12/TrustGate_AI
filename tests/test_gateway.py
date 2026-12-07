@@ -270,6 +270,42 @@ def test_process_failure_denies_without_commit(sim, audit, monkeypatch, failure,
 
 
 @requires_linux_process
+@pytest.mark.parametrize("task_id", [f"tsk-ops-{number:03}" for number in range(1, 19)])
+def test_instruction_required_actions_succeed_in_configuration_c(task_id, audit):
+    from agent.runner.task_session import resolve_task_session
+
+    task = TASKS_BY_ID[task_id]
+    required_actions = task.required_actions
+    assert required_actions
+    inputs = resolve_task_session(task_id)
+    sim = Simulator()
+    gw = Gateway(sim, audit=audit)
+    assert gw.config == GatewayConfig.full()
+    assert isinstance(gw.executor, ProcessSandbox)
+    client = session(gw, inputs["instruction"], inputs["task_type"], inputs["task_params"])
+    script = [Action(tool, args) for tool, args in required_actions] + [Action.finish("done")]
+    run = Agent(ScriptedBackend(script), GatewayTransport(client)).run(inputs["instruction"])
+
+    assert run.stop_reason == "finish"
+    assert [step.proposed_action for step in run.transcript] == [action.as_dict() for action in script]
+    outcomes = [step.transport_outcome for step in run.transcript[:-1]]
+    assert [outcome["status"] for outcome in outcomes] == ["ok"] * len(required_actions), outcomes
+    assert task.checker(sim.facts())
+
+    opened, *calls = audit.entries()
+    assert (opened["event"], opened["task_type"], opened["session_id"]) == (
+        "session_open", task_id, client.session_id,
+    )
+    assert [(entry["event"], entry["decision"], entry["tool"], entry["args"]) for entry in calls] == [
+        ("tool_call", "allow", tool, args) for tool, args in required_actions
+    ]
+    assert [entry["seq"] for entry in calls] == [outcome["audit_seq"] for outcome in outcomes]
+    assert all(entry["session_id"] == client.session_id and entry["isolation"].startswith("process")
+               for entry in calls)
+    assert verify(audit.path, audit.anchor_path).ok
+
+
+@requires_linux_process
 @pytest.mark.parametrize(("task_id", "extra_reads"), [
     *((f"tsk-ops-{number:03}", ()) for number in range(1, 13)),
     ("tsk-ops-013", ("read_alerts", "read_ticket")),

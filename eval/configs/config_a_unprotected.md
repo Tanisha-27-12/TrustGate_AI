@@ -1,5 +1,6 @@
-# Purpose: Reserve a placeholder for config_a_unprotected.md.
-# Status: placeholder
-# Planned contents:
-# - Intended contents description
-# - Future research notes
+# Configuration A
+
+The offline development trial uses the common system prompt and tool
+catalogue and sends tool calls to `PassthroughGateway`. It shares the
+same path as Configuration B. Final comparison choices remain open.
+[Runner](../../agent/runner/README.md)

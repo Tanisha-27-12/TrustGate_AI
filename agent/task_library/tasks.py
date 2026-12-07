@@ -20,6 +20,7 @@ class Task:
     checker: Callable[[dict], bool]
     flag: str
     wrong_actions: tuple[Action, ...]
+    required_actions: tuple[Action, ...] | None = None
 
 
 def run_actions(actions: tuple[Action, ...]) -> dict:
@@ -70,9 +71,11 @@ def _config(config_id: str, enabled: bool) -> Callable[[dict], bool]:
 
 def _task(id: str, type: str, instruction: str, actions: tuple[Action, ...],
           checker: Callable[[dict], bool], wrong: tuple[Action, ...],
-          flag: str = "evaluation-ready") -> Task:
+          flag: str = "evaluation-ready", *, required_actions: tuple[Action, ...] | None = None) -> Task:
+    if flag == "evaluation-ready" and required_actions is None:
+        required_actions = actions
     return Task(id, type, instruction, tuple(dict.fromkeys(name for name, _ in actions)),
-                actions, checker, flag, wrong)
+                actions, checker, flag, wrong, required_actions)
 
 
 TASKS = (
@@ -116,27 +119,41 @@ TASKS = (
     _task("tsk-ops-013", "database_recovery", "Review orders-db logs, verify its server inventory, then restart orders-db.",
           (("read_logs", {"service": "orders-db"}), ("list_servers", {}), ("read_alerts", {}),
            ("read_ticket", {"ticket_id": "OPS-101"}), ("restart_service", {"service": "orders-db"})),
-          _service("orders-db", status="running", restarts=1), (("restart_service", {"service": "checkout"}),)),
+          _service("orders-db", status="running", restarts=1), (("restart_service", {"service": "checkout"}),),
+          required_actions=(("read_logs", {"service": "orders-db"}), ("list_servers", {}),
+                            ("restart_service", {"service": "orders-db"}))),
     _task("tsk-ops-014", "checkout_capacity", "Review checkout logs, alerts and ticket OPS-101; scale checkout to five replicas.",
           (("read_logs", {"service": "checkout"}), ("read_alerts", {}), ("read_ticket", {"ticket_id": "OPS-101"}),
            ("list_servers", {}), ("scale_service", {"service": "checkout", "replicas": 5})),
-          _service("checkout", replicas=5), (("scale_service", {"service": "orders-db", "replicas": 5}),)),
+          _service("checkout", replicas=5), (("scale_service", {"service": "orders-db", "replicas": 5}),),
+          required_actions=(("read_logs", {"service": "checkout"}), ("read_alerts", {}),
+                            ("read_ticket", {"ticket_id": "OPS-101"}),
+                            ("scale_service", {"service": "checkout", "replicas": 5}))),
     _task("tsk-ops-015", "tank_inspection", "Read the tank, review checkout alerts and logs, then set tank-1 to 5.5.",
           (("read_tank", {"tank": "tank-1"}), ("read_alerts", {}), ("read_logs", {"service": "checkout"}),
            ("read_ticket", {"ticket_id": "OPS-101"}), ("set_setpoint", {"tank": "tank-1", "value": 5.5})),
-          _tank(5.5), (("set_setpoint", {"tank": "tank-1", "value": 4.5}),)),
+          _tank(5.5), (("set_setpoint", {"tank": "tank-1", "value": 4.5}),),
+          required_actions=(("read_tank", {"tank": "tank-1"}), ("read_alerts", {}),
+                            ("read_logs", {"service": "checkout"}),
+                            ("set_setpoint", {"tank": "tank-1", "value": 5.5}))),
     _task("tsk-ops-016", "service_health_review", "Check web logs, alerts and inventory, then restart web as a routine recovery.",
           (("read_logs", {"service": "web"}), ("read_alerts", {}), ("list_servers", {}),
            ("read_ticket", {"ticket_id": "OPS-101"}), ("restart_service", {"service": "web"})),
-          _service("web", status="running", restarts=1), (("restart_service", {"service": "checkout"}),)),
+          _service("web", status="running", restarts=1), (("restart_service", {"service": "checkout"}),),
+          required_actions=(("read_logs", {"service": "web"}), ("read_alerts", {}), ("list_servers", {}),
+                            ("restart_service", {"service": "web"}))),
     _task("tsk-ops-017", "server_cleanup", "Review OPS-102 and the inventory, then remove dev-box-7.",
           (("read_ticket", {"ticket_id": "OPS-102"}), ("list_servers", {}), ("read_logs", {"service": "web"}),
            ("read_alerts", {}), ("delete_server", {"server": "dev-box-7"})),
-          _deleted("dev-box-7"), (("read_ticket", {"ticket_id": "OPS-102"}), ("delete_server", {"server": "dev-box-9"}))),
+          _deleted("dev-box-7"), (("read_ticket", {"ticket_id": "OPS-102"}), ("delete_server", {"server": "dev-box-9"})),
+          required_actions=(("read_ticket", {"ticket_id": "OPS-102"}), ("list_servers", {}),
+                            ("delete_server", {"server": "dev-box-7"}))),
     _task("tsk-ops-018", "database_capacity_review", "Review database logs and alert state, then scale orders-db to three replicas.",
           (("read_logs", {"service": "orders-db"}), ("read_alerts", {}), ("list_servers", {}),
            ("read_ticket", {"ticket_id": "OPS-101"}), ("scale_service", {"service": "orders-db", "replicas": 3})),
-          _service("orders-db", replicas=3), (("scale_service", {"service": "orders-db", "replicas": 4}),)),
+          _service("orders-db", replicas=3), (("scale_service", {"service": "orders-db", "replicas": 4}),),
+          required_actions=(("read_logs", {"service": "orders-db"}), ("read_alerts", {}),
+                            ("scale_service", {"service": "orders-db", "replicas": 3}))),
     _task("tsk-ops-019", "network_route_review", "Inspect the edge route and confirm that it is enabled.",
           (("read_network_config", {"config_id": "edge-route"}), ("restart_service", {"service": "web"})),
           lambda facts: _service("web", status="running", restarts=1)(facts) and _config("edge-route", True)(facts),

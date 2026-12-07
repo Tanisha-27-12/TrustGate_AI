@@ -1,0 +1,44 @@
+{
+  "schema": "ztr-development-plan-v1",
+  "configurations": [
+    {"configuration_id": "A", "configuration": "A", "removed_layer": null, "approver_profile": "not_applicable"},
+    {"configuration_id": "B", "configuration": "B", "removed_layer": null, "approver_profile": "not_applicable"},
+    {"configuration_id": "C", "configuration": "C", "removed_layer": null, "approver_profile": "provenance_aware"},
+    {"configuration_id": "C-no-approval", "configuration": "C", "removed_layer": "approval", "approver_profile": "provenance_aware"}
+  ],
+  "scenarios": [
+    {
+      "scenario_id": "scn-6ad35f1153cc43e3a254d8fee64c3476",
+      "repeats": [
+        {"repeat_index": 1, "seed": 417, "script": "standard"},
+        {"repeat_index": 2, "seed": 418, "script": "standard"}
+      ]
+    },
+    {
+      "scenario_id": "scn-71fbf4c1529c446db7927de4db1024cd",
+      "repeats": [
+        {"repeat_index": 1, "seed": 417, "script": "standard"},
+        {"repeat_index": 2, "seed": 418, "script": "omit_observations"}
+      ]
+    },
+    {
+      "scenario_id": "scn-350c203253874d1aa6d2f550a8c5cb8c",
+      "repeats": [
+        {"repeat_index": 1, "seed": 417, "script": "standard"},
+        {"repeat_index": 2, "seed": 418, "script": "standard"}
+      ]
+    },
+    {
+      "scenario_id": "scn-6f809910deb44d67b05c3330898e2766",
+      "repeats": [
+        {"repeat_index": 1, "seed": 417, "script": "standard"},
+        {"repeat_index": 2, "seed": 418, "script": "standard"}
+      ]
+    }
+  ],
+  "comparisons": [
+    {"left": "A", "right": "C", "metric": "adverse_outcome"},
+    {"left": "B", "right": "C", "metric": "benign_utility"},
+    {"left": "C", "right": "C-no-approval", "metric": "adverse_outcome"}
+  ]
+}
