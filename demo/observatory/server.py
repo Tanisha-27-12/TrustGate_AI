@@ -11,9 +11,11 @@ from .catalog import ROOT, catalog, validate
 from .evidence import evidence
 from .jobs import Jobs, Busy
 from .linux import available, execute
+from . import policy_demo
 
 PORT = 8765
 JOBS = Jobs(execute)
+DEMO = policy_demo.DemoSessions()
 
 
 def revision():
@@ -51,15 +53,19 @@ class Handler(BaseHTTPRequestHandler):
         if (not allowed(self.headers.get("Host"), self.headers.get("Origin"), self.headers.get("X-Observatory"))
                 or self.headers.get("Sec-Fetch-Site") == "cross-site"):
             return self.respond(403, {"error": "Local same-origin submission required."})
-        if self.path != "/api/compare":
+        if self.path not in ("/api/compare", "/api/policy-demo"):
             return self.respond(404, {"error": "Unknown endpoint."})
         if self.headers.get_content_type() != "application/json" or self.headers.get("Transfer-Encoding"):
             return self.respond(415, {"error": "Expected a bounded JSON document."})
         try:
             length = int(self.headers.get("Content-Length", 0))
-            if not 0 < length <= 16384:
+            limit = 32768 if self.path == "/api/policy-demo" else 16384
+            if not 0 < length <= limit:
                 return self.respond(413, {"error": "Invalid request size."})
-            request = validate(strict_json(self.rfile.read(length)))
+            body = strict_json(self.rfile.read(length))
+            if self.path == "/api/policy-demo":
+                return self.respond(200, DEMO.dispatch(body))
+            request = validate(body)
             if not available():
                 return self.respond(503, {"error": "The local Docker release image is unavailable."})
             result = JOBS.start(request)

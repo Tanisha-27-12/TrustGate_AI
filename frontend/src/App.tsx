@@ -36,6 +36,8 @@ import {
 import { useComparison, useResource } from './hooks'
 import { Details, Empty, Json, Notice } from './ui'
 import { Lab } from './Lab'
+import { PolicyApprovals, PolicyDemo } from './PolicyDemo'
+import { usePolicyDemo } from './policyDemoApi'
 import { Evaluation } from './Evaluation'
 import { Infrastructure } from './Infrastructure'
 import { Audit, Approvals, Trace } from './Inspection'
@@ -49,11 +51,13 @@ const pages = [
   ['Evaluation', Columns3],
   ['Policies and Scopes', SlidersHorizontal],
   ['System Status', Activity],
+  ['Policy Demo', ShieldCheck],
 ] as const
 type Page = (typeof pages)[number][0]
 const slug = (p: string) => p.toLowerCase().replaceAll(' ', '-')
 const fromHash = (): Page =>
-  pages.find(([p]) => '#' + slug(p) === location.hash)?.[0] ?? 'Execution Lab'
+  pages.find(([p]) => '#' + slug(p) === location.hash)?.[0] ??
+  (/^\/demo\/?$/.test(location.pathname) ? 'Policy Demo' : 'Execution Lab')
 
 function Policies({ cat, scenario }: { cat: Catalog; scenario: Scenario }) {
   return (
@@ -84,10 +88,12 @@ function Policies({ cat, scenario }: { cat: Catalog; scenario: Scenario }) {
 }
 
 export function App() {
-  const catalog = useResource('catalog', catalogSchema)
-  const health = useResource('status', statusSchema, 8000)
-  const session = useComparison()
   const [page, setPage] = useState<Page>(fromHash)
+  const demoPage = page === 'Policy Demo'
+  const demoChat = usePolicyDemo()
+  const catalog = useResource('catalog', catalogSchema, undefined, !demoPage)
+  const health = useResource('status', statusSchema, 8000, !demoPage)
+  const session = useComparison()
   const [collapsed, setCollapsed] = useState(false),
     [present, setPresent] = useState(false)
   const [scenarioId, setScenarioId] = useState('inventory'),
@@ -125,7 +131,7 @@ export function App() {
       if (document.fullscreenElement)
         void document.exitFullscreen().catch(() => {})
     } else {
-      nav('Execution Lab')
+      if (!demoPage) nav('Execution Lab')
       setPresent(true)
       void document.documentElement.requestFullscreen?.().catch(() => {})
     }
@@ -220,21 +226,23 @@ export function App() {
             <span>Observatory</span>
             <ChevronRight size={13} />
             <b>{page}</b>
-            {scenario && mode === 'scripted' && (
+            {!demoPage && scenario && mode === 'scripted' && (
               <span className="crumb-scenario" title={scenario.name}>
                 {scenario.name}
               </span>
             )}
           </div>
           <div className="top-actions">
-            <span className={'connection ' + (online ? 'good' : 'amber')}>
-              <i />
-              {online
-                ? 'API connected'
-                : health.error
-                  ? 'API disconnected'
-                  : 'Checking API'}
-            </span>
+            {!demoPage && (
+              <span className={'connection ' + (online ? 'good' : 'amber')}>
+                <i />
+                {online
+                  ? 'API connected'
+                  : health.error
+                    ? 'API disconnected'
+                    : 'Checking API'}
+              </span>
+            )}
             <button
               className="secondary presentation-button"
               aria-pressed={present}
@@ -246,26 +254,28 @@ export function App() {
           </div>
         </header>
         <main>
-          <div className="context-line">
-            <span className="micro">
-              <i className="short-line" />
-              {group.toUpperCase()}
-            </span>
-            <div className="context-right">
-              <GitBranch size={13} />
-              <code>{health.data?.revision ?? 'revision unavailable'}</code>
-              <select
-                aria-label="Execution mode"
-                value={mode}
-                onChange={(e) => chooseMode(e.target.value)}
-              >
-                <option value="scripted">Scripted runtime</option>
-                <option value="recorded">Recorded evidence</option>
-                <option value="live">Live LLM · unavailable</option>
-              </select>
+          {!demoPage && (
+            <div className="context-line">
+              <span className="micro">
+                <i className="short-line" />
+                {group.toUpperCase()}
+              </span>
+              <div className="context-right">
+                <GitBranch size={13} />
+                <code>{health.data?.revision ?? 'revision unavailable'}</code>
+                <select
+                  aria-label="Execution mode"
+                  value={mode}
+                  onChange={(e) => chooseMode(e.target.value)}
+                >
+                  <option value="scripted">Scripted runtime</option>
+                  <option value="recorded">Recorded evidence</option>
+                  <option value="live">Live LLM · unavailable</option>
+                </select>
+              </div>
             </div>
-          </div>
-          {session.error && (
+          )}
+          {!demoPage && session.error && (
             <Notice>
               {session.error}{' '}
               <button className="text-btn" onClick={session.recheck}>
@@ -278,7 +288,9 @@ export function App() {
               )}
             </Notice>
           )}
-          {live ? (
+          {demoPage ? (
+            <PolicyDemo chat={demoChat} />
+          ) : live ? (
             <>
               <h1>Live LLM</h1>
               <Notice>
@@ -293,6 +305,7 @@ export function App() {
           ) : !cat || !scenario || !proposal ? (
             <>
               <h1>{page}</h1>
+              {page === 'Approval Centre' && <PolicyApprovals chat={demoChat} />}
               {catalog.error ? (
                 <Notice>
                   {catalog.error}{' '}
@@ -338,6 +351,7 @@ export function App() {
                   </p>
                 </div>
               </div>
+              {page === 'Approval Centre' && <PolicyApprovals chat={demoChat} />}
               {[
                 'Infrastructure',
                 'Gateway Inspector',
@@ -491,18 +505,20 @@ export function App() {
           <footer>
             <span>
               <Box size={12} />
-              Synthetic infrastructure
+              {demoPage ? 'Simulated workspace data' : 'Synthetic infrastructure'}
             </span>
             <span>
-              {mode === 'recorded'
-                ? collection === 'hosted'
-                  ? 'Mocked provider rehearsal'
-                  : 'Recorded evidence'
-                : mode === 'live'
-                  ? 'Live LLM unavailable'
-                  : 'Scripted runtime'}{' '}
+              {demoPage
+                ? 'Workspace simulation'
+                : mode === 'recorded'
+                  ? collection === 'hosted'
+                    ? 'Mocked provider rehearsal'
+                    : 'Recorded evidence'
+                  : mode === 'live'
+                    ? 'Live LLM unavailable'
+                    : 'Scripted runtime'}{' '}
               ·{' '}
-              {job && mode === 'scripted'
+              {!demoPage && job && mode === 'scripted'
                 ? job.id.slice(0, 8)
                 : 'Local observatory'}
             </span>

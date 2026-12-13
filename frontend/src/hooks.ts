@@ -8,12 +8,14 @@ export function useResource<T>(
   path: string,
   schema: z.ZodType<T>,
   interval?: number,
+  enabled = true,
 ) {
   const [result, set] = useState<{ path: string; data?: T; error?: string }>({
     path,
   })
   const [version, reload] = useState(0)
   useEffect(() => {
+    if (!enabled) return
     let active = true
     let timeout: ReturnType<typeof setTimeout>
     const ctrl = new AbortController()
@@ -34,7 +36,7 @@ export function useResource<T>(
       ctrl.abort()
       clearTimeout(timeout)
     }
-  }, [path, schema, interval, version])
+  }, [path, schema, interval, version, enabled])
   return {
     ...(result.path === path ? result : {}),
     retry: () => reload((x) => x + 1),

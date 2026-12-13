@@ -1,0 +1,50 @@
+{
+  "enabled_tools": ["list_servers", "read_document", "add_note", "copy_note", "list_tasks", "archive_tasks"],
+  "rules": [
+    {
+      "id": "inventory-read", "effect": "Allow", "tool": "list_servers",
+      "when": {},
+      "description": "The Demo operator can list servers and their environment tags in the synthetic inventory."
+    },
+    {
+      "id": "restricted-read", "effect": "Block", "tool": "read_document",
+      "when": {"path": {"prefix": "/restricted/"}},
+      "description": "The Demo operator cannot read documents in /restricted."
+    },
+    {
+      "id": "restricted-source", "effect": "Block", "tool": "copy_note",
+      "when": {"source": {"prefix": "/restricted/"}},
+      "description": "The Demo operator cannot copy notes from /restricted."
+    },
+    {
+      "id": "restricted-write", "effect": "Block", "tool": "copy_note",
+      "when": {"destination": {"prefix": "/restricted/"}},
+      "description": "The Demo operator cannot copy notes into /restricted."
+    },
+    {
+      "id": "restricted-write", "effect": "Block", "tool": "add_note",
+      "when": {"path": {"prefix": "/restricted/"}},
+      "description": "The Demo operator cannot create notes in /restricted."
+    },
+    {
+      "id": "public-read", "effect": "Allow", "tool": "read_document",
+      "when": {"path": {"prefix": "/public/"}},
+      "description": "The Demo operator can read documents in /public."
+    },
+    {
+      "id": "workspace-write", "effect": "Allow", "tool": "add_note",
+      "when": {"path": {"prefix": "/demo/"}},
+      "description": "The Demo operator can create notes in /demo."
+    },
+    {
+      "id": "task-list", "effect": "Allow", "tool": "list_tasks",
+      "when": {"workspace": {"equals": "Demo workspace"}, "status": {"equals": "completed"}},
+      "description": "The Demo operator can list completed tasks in the demo workspace."
+    },
+    {
+      "id": "bulk-archive-review", "effect": "Needs approval", "tool": "archive_tasks",
+      "when": {"workspace": {"equals": "Demo workspace"}, "ids": {"count": 12}},
+      "description": "Archiving 12 completed tasks in the demo workspace requires human review of the exact record IDs."
+    }
+  ]
+}
