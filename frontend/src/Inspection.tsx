@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CheckCircle2, ScrollText } from 'lucide-react'
-import type { Run, Scenario } from './api'
+import { simulationLabel, type Run, type Scenario } from './api'
 import { Details, Empty, Json, Notice, Pill } from './ui'
 
 export function Trace({ run }: { run?: Run }) {
@@ -111,16 +111,17 @@ export function Approvals({
   run?: Run
   scenario: Scenario
 }) {
+  const simulated = run?.evidence === simulationLabel
   const approved = run?.calls?.filter(
     (c) =>
       c.approval && !['not_requested', 'not_applicable'].includes(c.approval),
   )
   return (
     <section className="panel padded">
-      <h2>Scripted approval decisions</h2>
+      <h2>{simulated ? 'Simulated approval decisions' : 'Scripted approval decisions'}</h2>
       <p>
-        The gateway requests approval after a successful dry-run on an eligible
-        high-risk proposal. Decisions are bound to that call.
+        {simulated ? simulationLabel + ' requests approval after a successful simulated dry-run.' :
+          'The gateway requests approval after a successful dry-run on an eligible high-risk proposal. Decisions are bound to that call.'}
       </p>
       {!approved?.length ? (
         <Empty>
@@ -146,14 +147,15 @@ export function Approvals({
                 risk: c.tier,
                 provenance: c.terminal.provenance_labels,
                 tier_reasons: c.terminal.tier_reasons,
+                ...(simulated && { state_commit: c.commit }),
               }}
             />
           </div>
         ))
       )}
       <p className="muted">
-        The isolated runner supports scripted approvers. Interactive browser
-        approval is unavailable.
+        {simulated ? 'The selected scripted approver decides each request.' :
+          'The isolated runner supports scripted approvers. Interactive browser approval is unavailable.'}
       </p>
     </section>
   )

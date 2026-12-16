@@ -33,21 +33,21 @@ const demoSchema = z.object({
 type Demo = z.infer<typeof demoSchema>
 export type PolicyStep = z.infer<typeof stepSchema>
 
-function post(body: object) {
-  return api('policy-demo', demoSchema, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Observatory': '1' },
-    body: JSON.stringify(body),
-  })
-}
-
-export function usePolicyDemo() {
+export function usePolicyDemo(endpoint: 'policy-demo' | 'unprotected-execution' = 'policy-demo') {
   const [demo, setDemo] = useState<Demo>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pending = useRef(false)
   const session = useRef<string>(undefined)
   const retry = useRef<{ message: string; requestId: string }>(undefined)
+
+  function post(body: object) {
+    return api(endpoint, demoSchema, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Observatory': '1' },
+      body: JSON.stringify(body),
+    })
+  }
 
   async function update(request: () => Promise<Demo>) {
     if (pending.current) return false

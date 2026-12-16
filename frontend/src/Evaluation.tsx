@@ -246,10 +246,6 @@ export function Evaluation({
               <Replay name={name} id={id} />
             )}
           </section>
-          <Notice>
-            Final hosted, held-out and adaptive evaluation results are
-            unavailable.
-          </Notice>
         </>
       )}
     </>

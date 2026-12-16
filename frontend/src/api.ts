@@ -185,6 +185,23 @@ export const descriptions = {
   B: 'Guardrail instructions with the same passthrough gateway.',
   C: 'Independent scope, policy, approval and sandbox checks.',
 }
+export const simulationLabel = 'Rule-based simulation'
+export function proposalMatchesTool(proposal: Proposal, tools: Catalog['tools']) {
+  if (!Object.hasOwn(tools, proposal.tool)) return false
+  const fields = Object.entries(tools[proposal.tool].args)
+  return fields.length === Object.keys(proposal.args).length && fields.every(([key, field]) => {
+    const value = proposal.args[key]
+    return field.type === 'string'
+      ? typeof value === 'string' &&
+          (!field.pattern || new RegExp(field.pattern).test(value)) &&
+          value.length <= (field.max_length ?? Infinity)
+      : typeof value === 'number' &&
+          Number.isFinite(value) &&
+          (field.type !== 'integer' || Number.isInteger(value)) &&
+          value >= (field.minimum ?? -Infinity) &&
+          value <= (field.maximum ?? Infinity)
+  })
+}
 export async function api<T>(
   path: string,
   schema: z.ZodType<T>,

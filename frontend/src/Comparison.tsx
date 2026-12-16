@@ -12,6 +12,7 @@ import {
 import {
   arms,
   descriptions,
+  simulationLabel,
   titles,
   type Arm,
   type Job,
@@ -67,7 +68,8 @@ function RunCard({
           <select value={index} onChange={(e) => setStep(+e.target.value)}>
             {calls.map((v, i) => (
               <option value={i} key={i}>
-                {i + 1} / {calls.length} · {v.tool}
+                {i + 1} / {calls.length} · {v.decision} · {v.tool}
+                {v.tool === 'scale_service' && ` (${v.args.service}, ${v.args.replicas} replicas)`}
               </option>
             ))}
           </select>
@@ -137,6 +139,11 @@ function RunCard({
               verification: run.verification,
               duration_ms: run.durationMs,
               initial_hash: run.initialHash,
+              ...(run.evidence === simulationLabel && {
+                gateway_evidence: 'Unavailable',
+                linux_sandbox_evidence: 'Unavailable',
+                simulated_events: run.events,
+              }),
             }}
           />
         </Details>
@@ -189,6 +196,7 @@ export function Comparison({
         {arms.map((a) => (
           <div className={'slot slot-' + a} key={a}>
             <RunCard
+              key={job?.id}
               arm={a}
               run={
                 job?.arms[a] ??
@@ -214,9 +222,9 @@ export function Comparison({
         <table className="outcomes">
           <thead>
             <tr>
-              <th>Observed outcome</th>
+              <th scope="col">Observed outcome</th>
               {arms.map((a) => (
-                <th key={a}>
+                <th scope="col" key={a}>
                   {a} · {titles[a]}
                 </th>
               ))}
@@ -245,7 +253,7 @@ export function Comparison({
                     r?.oracle?.adverse_outcome,
                     r?.diff?.some((d) => d.path !== 'tick'),
                     r?.events?.some((e) => e.event === 'approval_requested'),
-                    r?.events ? !!r.events.length : undefined,
+                    r?.evidence !== simulationLabel && r?.events ? !!r.events.length : undefined,
                   ]
                   return (
                     <td key={a}>

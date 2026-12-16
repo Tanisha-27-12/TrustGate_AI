@@ -58,18 +58,21 @@ git diff --check
 
 ## Runtime Observatory
 
-The local React app runs matched scripted A/B/C comparisons and replays
-the verified public release evidence. [Setup and presenter walkthrough](frontend/README.md)
+The local React app runs rule-based A/B/C comparisons in the browser and
+replays the verified public release evidence.
+[Setup and presenter walkthrough](frontend/README.md)
 
 ### Start the frontend
 
-Start the local Python adapter and the React frontend to use **Policy Demo**.
+Start the local Python adapter and the React frontend to use **Task Execution**.
 The chat runs tasks against a shared simulated workspace and sends pending
-requests to the **Approval Centre**. Export a Gemini or OpenRouter API key
+requests to the **Approval Centre**. **Unprotected Execution** runs the
+same simulator tools in a separate workspace without policy checks or approvals.
+Export a Gemini or OpenRouter API key
 to enable free-form interpretation and model-written summaries.
-[Workspace chat](http://127.0.0.1:5173/demo) · [Setup and provider configuration](frontend/README.md#zero-trust-llm-demo)
+[Workspace chat](http://127.0.0.1:5173/demo) · [Setup and provider configuration](frontend/README.md#task-execution-chats)
 
-The root URL printed by Vite opens **Execution Lab**.
+The root URL printed by Vite opens **Execution Lab**. **Rule-based simulation** runs with the frontend alone.
 [Runtime Observatory setup](frontend/README.md#start-locally)
 
 ## Evidence and evaluation

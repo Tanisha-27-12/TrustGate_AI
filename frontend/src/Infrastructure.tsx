@@ -1,69 +1,12 @@
 import {
-  Boxes,
   Database,
   HardDrive,
-  Network,
   Server,
   Waves,
 } from 'lucide-react'
 import { useState } from 'react'
 import type { State, Proposal, Run } from './api'
 import { Details, Json, Pill } from './ui'
-
-export function Topology({
-  state,
-  onInspect,
-}: {
-  state: State
-  onInspect: () => void
-}) {
-  const nodes = Object.entries(state.servers)
-  return (
-    <section className="panel topology">
-      <div className="panel-head">
-        <Network size={17} />
-        <h2>Infrastructure preview</h2>
-        <span className="micro right">INITIAL STATE</span>
-      </div>
-      <div className="schematic">
-        <div className="top-node">
-          <Boxes size={18} /> Cloud inventory
-        </div>
-        <div className="top-wire" />
-        <div
-          className="nodes"
-          style={{ '--nodes': nodes.length } as React.CSSProperties}
-        >
-          {nodes.map(([name, s]) => (
-            <div className="node" key={name}>
-              <div
-                className={
-                  'server-icon ' + (s.env === 'production' ? 'prod' : 'dev')
-                }
-              >
-                <Server size={23} />
-              </div>
-              <code>{name}</code>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="topology-foot">
-        <span>
-          <i className="swatch prod" />
-          Production
-        </span>
-        <span>
-          <i className="swatch dev" />
-          Development
-        </span>
-        <button className="text-btn right" onClick={onInspect}>
-          Inspect state
-        </button>
-      </div>
-    </section>
-  )
-}
 
 export function Infrastructure({
   initial,

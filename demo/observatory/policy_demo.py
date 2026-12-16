@@ -1,4 +1,4 @@
-"""Server-owned Policy Demo sessions, execution, and human review."""
+"""Server-owned simulator chat sessions, execution, and human review."""
 
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -49,6 +49,7 @@ def missing_args(action):
 
 @dataclass
 class Session:
+    protected: bool = True
     workspace: Workspace = field(default_factory=Workspace)
     turns: list = field(default_factory=list)
     draft: tuple | None = None
@@ -68,8 +69,10 @@ class Session:
         if len(self.turns) >= MAX_TURNS:
             raise ValueError("Reset the demo to start a new conversation.")
 
-        public_paths = [path for path in self.workspace.documents if path.startswith("/public/")]
-        plan = policy_chat.interpret(message, TOOLS, self.model_context[-8:], self.draft, public_paths)
+        document_paths = [
+            path for path in self.workspace.documents if not self.protected or path.startswith("/public/")
+        ]
+        plan = policy_chat.interpret(message, TOOLS, self.model_context[-8:], self.draft, document_paths)
         turn = Turn(request_id, message, plan.actions, text=plan.text, question=plan.question)
         for index, action in enumerate(plan.actions):
             if missing := missing_args(action):
@@ -119,7 +122,7 @@ class Session:
         name = action["tool"]
         tool = TOOLS.get(name)
         if tool is None:
-            self.apply_rule(step, rule("tool-scope", "Block", "This operation is unavailable in the Policy Demo."))
+            self.reject_input(step, "tool-scope", "This operation is unavailable in the simulator chat.")
             return
         args = tool.defaults() | action["args"]
         try:
@@ -132,19 +135,28 @@ class Session:
                         raise ValueError("There are no active completed tasks to select.")
             validate_args(tool, args)
         except KeyError:
-            self.apply_rule(step, rule("argument-validation", "Block", "An earlier result did not provide the required value."))
+            self.reject_input(step, "argument-validation", "An earlier result did not provide the required value.")
             return
         except ValueError as error:
-            self.apply_rule(step, rule("argument-validation", "Block", str(error)))
+            self.reject_input(step, "argument-validation", str(error))
             return
 
         # Freeze exact, validated arguments before showing the panel or invoking a handler.
         step["args"] = deepcopy(args)
+        if not self.protected:
+            self.execute(step)
+            return
+
         effect = self.apply_rule(step, authorize(name, args))
         if effect == "Allow":
             self.execute(step)
         elif effect == "Needs approval":
             step.update(status="pending", approvalId=uuid4().hex)
+
+    def reject_input(self, step, code, description):
+        step.update(status="blocked", detail=description)
+        if self.protected:
+            step["rule"] = rule(code, "Block", description)
 
     @staticmethod
     def apply_rule(step, decision):
@@ -174,6 +186,8 @@ class Session:
         step.update(status="executed", detail="", result=result)
 
     def review(self, approval_id, approved):
+        if not self.protected:
+            raise ValueError("Unprotected execution has no approval requests.")
         for turn in self.turns:
             for step in turn.steps:
                 if step.get("approvalId") == approval_id:
@@ -213,7 +227,8 @@ class Session:
 
 
 class DemoSessions:
-    def __init__(self):
+    def __init__(self, *, protected=True):
+        self.protected = protected
         self.sessions = {}
         self.lock = Lock()
 
@@ -247,7 +262,7 @@ class DemoSessions:
             if len(self.sessions) >= MAX_SESSIONS:
                 raise ValueError("The local adapter has too many active demo sessions.")
             session_id = uuid4().hex
-            self.sessions[session_id] = session = Session()
+            self.sessions[session_id] = session = Session(protected=self.protected)
             return session.view(session_id)
 
     @staticmethod

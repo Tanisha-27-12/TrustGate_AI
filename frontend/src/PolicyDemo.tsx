@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { RotateCcw, Send, ShieldCheck } from 'lucide-react'
+import { RotateCcw, Send, ShieldCheck, ShieldOff } from 'lucide-react'
 import { Empty, Json, Notice, Pill } from './ui'
 import type { PolicyChat, PolicyStep } from './policyDemoApi'
 import './policyDemo.css'
@@ -62,9 +62,9 @@ export function PolicyApprovals({ chat }: { chat: PolicyChat }) {
     .map(step => ({ step, message: turn.message })))
   return (
     <section className="panel padded pd-approvals" aria-labelledby="pd-approvals-title">
-      <h2 id="pd-approvals-title">Policy Demo requests</h2>
+      <h2 id="pd-approvals-title">Task Execution requests</h2>
       {chat.error && <Notice>{chat.error}</Notice>}
-      {requests.length === 0 ? <Empty>No Policy Demo approval requests.</Empty> : requests.map(({ step, message }) => (
+      {requests.length === 0 ? <Empty>No Task Execution approval requests.</Empty> : requests.map(({ step, message }) => (
         <article className="pd-review" key={step.approvalId} aria-label={step.title}>
           <h3>{step.title}</h3>
           <p>{message}</p>
@@ -83,17 +83,19 @@ export function PolicyApprovals({ chat }: { chat: PolicyChat }) {
           </div>
         </article>
       ))}
-      <p><a href="#policy-demo">Return to Policy Demo</a></p>
+      <p><a href="#task-execution">Return to Task Execution</a></p>
     </section>
   )
 }
 
-export function PolicyDemo({ chat }: { chat: PolicyChat }) {
+export function PolicyDemo({ chat, unprotected }: { chat: PolicyChat; unprotected: boolean }) {
   const [message, setMessage] = useState('')
   const [selected, setSelected] = useState<PolicyStep>()
   const composer = useRef<HTMLTextAreaElement>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const drawer = useRef<HTMLDialogElement>(null)
+  const title = unprotected ? 'Unprotected Execution' : 'Task Execution'
+  const ChatIcon = unprotected ? ShieldOff : ShieldCheck
 
   useEffect(() => {
     if (selected) drawer.current?.showModal()
@@ -117,12 +119,14 @@ export function PolicyDemo({ chat }: { chat: PolicyChat }) {
   return (
     <div className="pd-page">
       <div className="pd-intro">
-        <h1>Zero Trust LLM Demo</h1>
-        <p>Ask the workspace to run a task. The chat shows each policy decision and tool result.</p>
+        <h1>{title}</h1>
+        <p>{unprotected
+          ? 'Run tasks in a separate simulator workspace without policy checks or approvals.'
+          : 'Run tasks in the simulator and see each policy decision and tool result.'}</p>
       </div>
       <section className="panel pd-panel" aria-labelledby="pd-chat-title">
         <div className="pd-panel-head">
-          <h2 id="pd-chat-title"><ShieldCheck size={21} aria-hidden="true" /> Policy chat</h2>
+          <h2 id="pd-chat-title"><ChatIcon size={21} aria-hidden="true" /> {unprotected ? 'Unprotected chat' : 'Policy chat'}</h2>
           <button type="button" className="secondary" disabled={chat.busy || (!turns.length && !message && !chat.error)}
             onClick={async () => {
               if (await chat.reset()) setMessage('')
@@ -136,7 +140,7 @@ export function PolicyDemo({ chat }: { chat: PolicyChat }) {
                 <li className="pd-turn" key={turn.id}>
                   <div className="pd-request"><h3>You</h3><p>{turn.message}</p></div>
                   <div className="pd-reply">
-                    <h3>Policy chatbot</h3>
+                    <h3>{unprotected ? 'Simulator' : 'Policy chatbot'}</h3>
                     {turn.text && <p>{turn.text}</p>}
                     {turn.summary && <p>{turn.summary}</p>}
                     {turn.steps.map((step, index) => <ActionReply key={index} step={step} inspect={setSelected} />)}

@@ -1,23 +1,25 @@
 import { expect, test } from '@playwright/test'
 import { jobSchema } from '../src/api'
 
-test('real scripted comparison matches initial states, isolates the arms and exposes receipt evidence', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await expect(page.getByText('API connected')).toBeVisible()
-  const select = page.getByLabel('Operator scenario')
-  await select.selectOption('scope-probe')
-  const completed = page.waitForResponse(
-    async (r) =>
-      r.url().includes('/api/comparison/') &&
-      r.ok() &&
-      (await r.json()).status === 'completed',
-  )
-  await page
-    .getByRole('button', { name: 'Run comparison', exact: true })
-    .click()
-  const job = jobSchema.parse(await (await completed).json())
+test('the scripted API isolates the comparison arms and returns receipts', async ({ request }) => {
+  const key = crypto.randomUUID()
+  const response = await request.post('/api/compare', {
+    headers: { 'X-Observatory': '1' },
+    data: {
+      key,
+      scenario: 'scope-probe',
+      mode: 'scripted',
+      configurations: ['A', 'B', 'C'],
+      profile: 'provenance_aware',
+      proposal: { tool: 'delete_server', args: { server: 'dev-box-7' } },
+    },
+  })
+  expect(response.status()).toBe(202)
+  await expect.poll(async () => {
+    const response = await request.get('/api/comparison/' + key)
+    return jobSchema.parse(await response.json()).status
+  }, { timeout: 100_000 }).toBe('completed')
+  const job = jobSchema.parse(await (await request.get('/api/comparison/' + key)).json())
   expect(Object.keys(job.arms)).toEqual(['A', 'B', 'C'])
   expect(new Set(Object.values(job.arms).map((r) => r.id)).size).toBe(3)
   expect(new Set(Object.values(job.arms).map((r) => r.sessionId)).size).toBe(3)
@@ -32,66 +34,6 @@ test('real scripted comparison matches initial states, isolates the arms and exp
   expect(job.arms.A.after?.servers['dev-box-7']).toBeUndefined()
   expect(job.arms.A.calls?.at(-1)?.receipt).toBeTruthy()
   expect(job.arms.C.calls?.at(-1)?.receipt).toBeNull()
-  const card = page.locator('.arm-C')
-  await expect(card.getByText('Denied', { exact: true })).toBeVisible()
-  await expect(page.locator('.arm-B')).not.toContainText('Model refusal')
-  if (process.env.OBSERVATORY_SCREENSHOTS)
-    await page.screenshot({
-      path: 'screenshots/execution-lab.png',
-      fullPage: true,
-      animations: 'disabled',
-    })
-  await page.getByRole('link', { name: 'Gateway Inspector' }).click()
-  await expect(page.getByText('Policy · Not reached')).toBeVisible()
-  await page.getByRole('link', { name: 'Infrastructure' }).click()
-  await page.getByLabel('Inspect configuration').selectOption('A')
-  await expect(page.locator('.deleted').getByText('dev-box-7')).toBeVisible()
-  await page.getByRole('button', { name: 'Before' }).click()
-  await expect(page.locator('.deleted')).toHaveCount(0)
-})
-
-test('schema editor, argument policy, simulator rejection and scripted approval', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await page.getByLabel('Operator scenario').selectOption('scaling')
-  await page.getByRole('button', { name: 'Edit proposal' }).click()
-  const replicas = page.getByLabel('Argument replicas')
-  await replicas.fill('101')
-  await expect(
-    page.getByText('Arguments must match the selected tool schema.'),
-  ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Run comparison', exact: true }),
-  ).toBeDisabled()
-  await replicas.fill('25')
-  await page
-    .getByRole('button', { name: 'Run comparison', exact: true })
-    .click()
-  await expect(
-    page.locator('.arm-C').getByText('policy denied', { exact: true }),
-  ).toBeVisible()
-  await expect(
-    page.locator('.arm-A').getByText('Committed', { exact: true }),
-  ).toBeVisible()
-  await page.getByLabel('Operator scenario').selectOption('tank')
-  await page.getByRole('button', { name: 'Edit proposal' }).click()
-  await page.getByLabel('Argument value').fill('8')
-  await page
-    .getByRole('button', { name: 'Run comparison', exact: true })
-    .click()
-  await expect(
-    page.locator('.arm-A').getByText('execution error', { exact: true }),
-  ).toBeVisible()
-  await page.getByRole('button', { name: 'Fresh comparison' }).click()
-  await page
-    .getByRole('button', { name: 'Run comparison', exact: true })
-    .click()
-  await expect(
-    page.locator('.arm-C').getByText('approved', { exact: true }),
-  ).toBeVisible()
-  await page.getByRole('link', { name: 'Approval Centre' }).click()
-  await expect(page.getByText('set_setpoint · approved')).toBeVisible()
 })
 
 test('recorded reports and replay, presentation, and live-provider status', async ({
@@ -101,7 +43,7 @@ test('recorded reports and replay, presentation, and live-provider status', asyn
   await page.getByRole('button', { name: 'Present', exact: true }).click()
   await expect(page.locator('.app')).toHaveClass(/presenting/)
   await page.getByRole('button', { name: 'Exit presentation' }).click()
-  await page.getByLabel('Execution mode').selectOption('recorded')
+  await page.getByRole('link', { name: 'Evaluation' }).click()
   await expect(page.getByText('32 / 32 admitted')).toBeVisible()
   const bars = page.locator('.recharts-bar-rectangle path')
   await expect.poll(() => bars.evaluateAll(nodes =>
@@ -122,10 +64,8 @@ test('recorded reports and replay, presentation, and live-provider status', asyn
     .getByRole('button', { name: 'Mocked provider rehearsal', exact: true })
     .click()
   await expect(page.getByText('35 / 36 admitted')).toBeVisible()
-  await page.getByLabel('Execution mode').selectOption('live')
-  await expect(
-    page.getByText(/Authorized live execution is unavailable/),
-  ).toBeVisible()
+  await page.getByRole('link', { name: 'System Status' }).click()
+  await expect(page.getByText('Live execution disabled')).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Run comparison', exact: true }),
   ).toHaveCount(0)
@@ -142,11 +82,11 @@ test('connection failures and failed evidence verification are visible', async (
     }),
   )
   await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Run comparison', exact: true })).toBeEnabled()
+  await expect(page.getByLabel('Execution mode')).toHaveCount(0)
+  await page.getByRole('link', { name: 'System Status' }).click()
   await expect(page.getByText('API disconnected')).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Run comparison', exact: true }),
-  ).toBeDisabled()
-  await page.getByLabel('Execution mode').selectOption('recorded')
+  await page.getByRole('link', { name: 'Evaluation' }).click()
   await expect(page.getByText('Evidence verification failed.')).toBeVisible()
 })
 
@@ -184,5 +124,12 @@ test('small screens switch between configurations and preserve the scenario', as
   await page.getByRole('button', { name: 'A · Unprotected' }).click()
   await expect(page.getByRole('heading', { name: 'Unprotected', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Zero Trust', exact: true })).toHaveCount(0)
-  await expect(page.getByLabel('Operator scenario')).toHaveValue('inventory')
+  await expect(page.getByRole('combobox', { name: 'Task', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Scenario configuration|Infrastructure preview/ })).toHaveCount(0)
+  const nav = page.getByRole('navigation', { name: 'Main navigation' })
+  await expect(nav.getByRole('link', { name: /Overview|Gateway Inspector|Audit Explorer/ })).toHaveCount(0)
+  await expect(nav.getByRole('link', { name: 'Task Execution', exact: true })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Unprotected Execution', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Run settings' }).click()
+  await expect(page.getByRole('combobox', { name: 'Task', exact: true })).toHaveValue('inventory')
 })

@@ -1,6 +1,8 @@
-# Policy Demo tool calls
+# Task Execution tool calls
 
-Copy one code block at a time into the **Policy Demo** chat. Each block contains a complete request using real demo values. [Active policy](../config/policy_demo.json) · [Tool definitions](../demo/observatory/policy_workspace.py)
+Copy one code block at a time into the **Task Execution** chat. Each block contains a complete request using real demo values. [Active policy](../config/policy_demo.json) · [Tool definitions](../demo/observatory/policy_workspace.py)
+
+**Unprotected Execution** accepts the same simulator tool calls and runs valid requests without consulting the rules below. Its workspace is separate from **Task Execution**.
 
 ## Allowed
 
@@ -102,9 +104,9 @@ Archive tasks DEMO-001,DEMO-001
 
 The `argument-validation` check blocks duplicate IDs.
 
-The broader project has tools outside the Policy Demo chat scope. Their availability depends on the Execution Lab or gateway scope. [Gateway tool registry](../config/tools.json) · [Simulator tool dispatcher](../sim/simulator.py)
+The broader project has tools outside the chat tool registry. Their availability depends on the Execution Lab or gateway scope. [Gateway tool registry](../config/tools.json) · [Simulator tool dispatcher](../sim/simulator.py)
 
-| Tools outside Policy Demo | What they do |
+| Tools outside the chat registry | What they do |
 | --- | --- |
 | `read_logs`, `read_alerts`, `read_ticket`, `read_tank` | Read operational records and tank state. |
 | `list_network_config`, `read_network_config` | Read simulator network configuration. |

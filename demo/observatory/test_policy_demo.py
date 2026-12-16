@@ -48,7 +48,7 @@ def test_hosted_plan_uses_registry_and_conversation_and_summarizes_actual_result
             output = "I saved the note in the demo workspace."
         else:
             assert set(payload["tools"]) == policy_workspace.TOOLS.keys()
-            assert payload["publicDocuments"] == ["/public/welcome.txt"]
+            assert payload["documents"] == ["/public/welcome.txt"]
             if len(prompts) == 1:
                 assert payload["request"] == "Jot down the handover at /demo/handover.txt."
                 args = {"path": "/demo/handover.txt"}
@@ -182,3 +182,28 @@ def test_server_inventory_reads_current_simulator_state(monkeypatch):
     monkeypatch.setattr(policy_workspace, "active_policy", lambda: policy)
     session.submit(str(uuid4()), "list servers")
     assert session.turns[-1].steps[0]["status"] == "blocked"
+
+
+def test_unprotected_session_executes_all_registered_tools_without_policy(monkeypatch):
+    def unexpected_policy_check(*args):
+        pytest.fail("Unprotected execution consulted the policy engine.")
+
+    monkeypatch.setattr(policy_demo, "authorize", unexpected_policy_check)
+    session = policy_demo.Session(protected=False)
+    session.submit(str(uuid4()), (
+        'List servers then read document /restricted/handoff.txt then '
+        'add note /restricted/demo.txt "Synthetic note" then '
+        'copy note /restricted/demo.txt to /demo/copied.txt then '
+        'archive tasks DEMO-001 then list tasks status archived'
+    ))
+    steps = session.turns[-1].steps
+    assert {step["tool"] for step in steps} == set(policy_workspace.TOOLS)
+    assert all(step["status"] == "executed" and "rule" not in step and "approvalId" not in step for step in steps)
+    assert steps[3]["result"]["text"] == "Synthetic note"
+    assert steps[-1]["result"]["ids"] == ["DEMO-001"]
+
+    session.submit(str(uuid4()), "Archive tasks DEMO-001,DEMO-001")
+    invalid = session.turns[-1].steps[0]
+    assert invalid["status"] == "blocked" and "rule" not in invalid
+    with pytest.raises(ValueError, match="no approval requests"):
+        session.review(uuid4().hex, True)

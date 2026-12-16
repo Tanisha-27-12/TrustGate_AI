@@ -60,12 +60,19 @@ def copy_note(state, source, destination):
 
 
 def list_tasks(state, workspace, status):
-    return {"workspace": workspace, "status": status, "ids": state.completed_ids()}
+    if workspace != WORKSPACE:
+        raise ValueError("The task workspace does not exist.")
+    if status not in ("completed", "archived"):
+        raise ValueError("Available task statuses are completed and archived.")
+    ids = [task_id for task_id, task in state.tasks.items() if task["archived"] == (status == "archived")]
+    return {"workspace": workspace, "status": status, "ids": ids}
 
 
 def archive_tasks(state, workspace, ids):
+    if workspace != WORKSPACE:
+        raise ValueError("The task workspace does not exist.")
     if not set(ids).issubset(state.completed_ids()):
-        raise ValueError("The full reviewed set of tasks is no longer active.")
+        raise ValueError("One or more requested tasks are no longer active.")
     for task_id in ids:
         state.tasks[task_id]["archived"] = True
     return {"workspace": workspace, "archived": ids, "remaining": len(state.completed_ids())}
@@ -93,7 +100,7 @@ TOOLS = {
                      {"path": PATH, "text": {"type": "string", "maxLength": 2000}}, add_note),
     "copy_note": Tool("Copy note", "Copy an existing note from its source path to a new destination path.",
                       {"source": PATH, "destination": PATH}, copy_note),
-    "list_tasks": Tool("List tasks", "List task IDs by status in a workspace. Returns an ids array.",
+    "list_tasks": Tool("List tasks", "List completed or archived task IDs in a workspace. Returns an ids array.",
                        {"workspace": WORKSPACE_ARG,
                         "status": {"type": "string", "maxLength": 40, "default": "completed"}}, list_tasks),
     "archive_tasks": Tool("Archive tasks", "Archive the specified completed task IDs in a workspace.",

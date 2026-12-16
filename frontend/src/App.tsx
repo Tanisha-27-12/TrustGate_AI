@@ -1,10 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Activity,
-  Archive,
-  BookOpen,
   Box,
-  Boxes,
   CheckCheck,
   ChevronRight,
   CircuitBoard,
@@ -12,52 +9,53 @@ import {
   Cpu,
   FlaskConical,
   GitBranch,
-  LayoutDashboard,
   Minimize,
   Monitor,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
-  ScrollText,
   ShieldCheck,
+  ShieldOff,
   SlidersHorizontal,
-  Workflow,
 } from 'lucide-react'
 import {
-  catalogSchema,
   statusSchema,
   arms,
+  simulationLabel,
   titles,
   type Catalog,
   type Proposal,
   type Scenario,
   type Arm,
+  type Job,
 } from './api'
-import { useComparison, useResource } from './hooks'
-import { Details, Empty, Json, Notice } from './ui'
+import { useResource } from './hooks'
+import { Details, Json } from './ui'
 import { Lab } from './Lab'
 import { PolicyApprovals, PolicyDemo } from './PolicyDemo'
 import { usePolicyDemo } from './policyDemoApi'
 import { Evaluation } from './Evaluation'
 import { Infrastructure } from './Infrastructure'
-import { Audit, Approvals, Trace } from './Inspection'
+import { Approvals } from './Inspection'
+import { simulationCatalog } from './labFixtures'
+import { simulateComparison } from './simulation'
 const pages = [
-  ['Overview', LayoutDashboard],
   ['Execution Lab', FlaskConical],
+  ['Task Execution', ShieldCheck],
+  ['Unprotected Execution', ShieldOff],
   ['Infrastructure', Network],
-  ['Gateway Inspector', Workflow],
   ['Approval Centre', CheckCheck],
-  ['Audit Explorer', ScrollText],
   ['Evaluation', Columns3],
   ['Policies and Scopes', SlidersHorizontal],
   ['System Status', Activity],
-  ['Policy Demo', ShieldCheck],
 ] as const
 type Page = (typeof pages)[number][0]
 const slug = (p: string) => p.toLowerCase().replaceAll(' ', '-')
 const fromHash = (): Page =>
   pages.find(([p]) => '#' + slug(p) === location.hash)?.[0] ??
-  (/^\/demo\/?$/.test(location.pathname) ? 'Policy Demo' : 'Execution Lab')
+  (location.hash === '#policy-demo' || /^\/demo\/?$/.test(location.pathname)
+    ? 'Task Execution'
+    : 'Execution Lab')
 
 function Policies({ cat, scenario }: { cat: Catalog; scenario: Scenario }) {
   return (
@@ -89,29 +87,29 @@ function Policies({ cat, scenario }: { cat: Catalog; scenario: Scenario }) {
 
 export function App() {
   const [page, setPage] = useState<Page>(fromHash)
-  const demoPage = page === 'Policy Demo'
-  const demoChat = usePolicyDemo()
-  const catalog = useResource('catalog', catalogSchema, undefined, !demoPage)
-  const health = useResource('status', statusSchema, 8000, !demoPage)
-  const session = useComparison()
+  const unprotected = page === 'Unprotected Execution'
+  const demoPage = page === 'Task Execution' || unprotected
+  const labPage = page === 'Execution Lab'
+  const evaluationPage = page === 'Evaluation'
+  const showConnection = evaluationPage || page === 'System Status'
+  const taskChat = usePolicyDemo()
+  const unprotectedChat = usePolicyDemo('unprotected-execution')
+  const health = useResource('status', statusSchema, 8000, showConnection)
+  const [job, setJob] = useState<Job>()
+  const simulationSequence = useRef(0)
   const [collapsed, setCollapsed] = useState(false),
     [present, setPresent] = useState(false)
   const [scenarioId, setScenarioId] = useState('inventory'),
     [edited, setEdited] = useState<Proposal>()
   const [arm, setArm] = useState<Arm>('C'),
     [collection, setCollection] = useState('scripted')
-  const [live, setLive] = useState(false)
   const nav = (p: Page) => {
     location.hash = slug(p)
     setPage(p)
-    setLive(false)
     window.scrollTo({ top: 0 })
   }
   useEffect(() => {
-    const fn = () => {
-      setPage(fromHash())
-      setLive(false)
-    }
+    const fn = () => setPage(fromHash())
     window.addEventListener('hashchange', fn)
     return () => window.removeEventListener('hashchange', fn)
   }, [])
@@ -136,28 +134,26 @@ export function App() {
       void document.documentElement.requestFullscreen?.().catch(() => {})
     }
   }
-  const cat = catalog.data,
-    job = session.job
+  const cat = simulationCatalog
   const scenario =
-    cat?.scenarios.find((s) => s.id === (job?.scenario ?? scenarioId)) ??
-    cat?.scenarios[0]
-  const proposal = job?.proposal ?? edited ?? scenario?.proposal
-  const busy = session.sending || job?.status === 'running'
+    cat.scenarios.find((s) => s.id === scenarioId) ?? cat.scenarios[0]
+  const proposal = job?.proposal ?? edited ?? scenario.proposal
   const pickedArm = job?.arms[arm]
     ? arm
     : (arms.find((a) => job?.arms[a]) ?? arm)
   const run = job?.arms[pickedArm]
-  const mode = live ? 'live' : page === 'Evaluation' ? 'recorded' : 'scripted'
   const online = !!health.data
   const group =
-    pages.findIndex(([p]) => p === page) < 6 ? 'Workspace' : 'Research'
-  function select(id: string) {
-    setScenarioId(id)
+    ['Evaluation', 'Policies and Scopes', 'System Status'].includes(page) ? 'Research' : 'Workspace'
+  function execute(task: Scenario, proposed: Proposal, configurations: Arm[], profile: string) {
+    setScenarioId(task.id)
     setEdited(undefined)
-  }
-  const chooseMode = (m: string) => {
-    if (m === 'live') setLive(true)
-    else nav(m === 'recorded' ? 'Evaluation' : 'Execution Lab')
+    if (!configurations.length) {
+      setJob(undefined)
+      return
+    }
+    simulationSequence.current++
+    setJob(simulateComparison(`sim-${simulationSequence.current}`, task, proposed, configurations, profile))
   }
   return (
     <div
@@ -181,7 +177,7 @@ export function App() {
         <nav aria-label="Main navigation">
           {pages.map(([p, Icon], i) => (
             <div key={p}>
-              {(i === 0 || i === 6) && (
+              {(i === 0 || p === 'Evaluation') && (
                 <div className="nav-group">
                   {i === 0 ? 'WORKSPACE' : 'RESEARCH'}
                 </div>
@@ -226,14 +222,14 @@ export function App() {
             <span>Observatory</span>
             <ChevronRight size={13} />
             <b>{page}</b>
-            {!demoPage && scenario && mode === 'scripted' && (
+            {!demoPage && !evaluationPage && (
               <span className="crumb-scenario" title={scenario.name}>
                 {scenario.name}
               </span>
             )}
           </div>
           <div className="top-actions">
-            {!demoPage && (
+            {showConnection && (
               <span className={'connection ' + (online ? 'good' : 'amber')}>
                 <i />
                 {online
@@ -260,80 +256,33 @@ export function App() {
                 <i className="short-line" />
                 {group.toUpperCase()}
               </span>
-              <div className="context-right">
-                <GitBranch size={13} />
-                <code>{health.data?.revision ?? 'revision unavailable'}</code>
-                <select
-                  aria-label="Execution mode"
-                  value={mode}
-                  onChange={(e) => chooseMode(e.target.value)}
-                >
-                  <option value="scripted">Scripted runtime</option>
-                  <option value="recorded">Recorded evidence</option>
-                  <option value="live">Live LLM · unavailable</option>
-                </select>
-              </div>
+              {showConnection && (
+                <div className="context-right">
+                  <GitBranch size={13} />
+                  <code>{health.data?.revision ?? 'revision unavailable'}</code>
+                </div>
+              )}
             </div>
           )}
-          {!demoPage && session.error && (
-            <Notice>
-              {session.error}{' '}
-              <button className="text-btn" onClick={session.recheck}>
-                Check request
-              </button>{' '}
-              {session.recovering && (
-                <button className="text-btn" onClick={session.reset}>
-                  Clear local selection
-                </button>
-              )}
-            </Notice>
-          )}
           {demoPage ? (
-            <PolicyDemo chat={demoChat} />
-          ) : live ? (
-            <>
-              <h1>Live LLM</h1>
-              <Notice>
-                Authorized live execution is unavailable. The study requires
-                owner-approved model IDs, isolation, credential custody,
-                spending limits and a signed smoke phase. This adapter is
-                provider-free.
-              </Notice>
-            </>
-          ) : page === 'Evaluation' ? (
+            <PolicyDemo
+              key={page}
+              chat={unprotected ? unprotectedChat : taskChat}
+              unprotected={unprotected}
+            />
+          ) : evaluationPage ? (
             <Evaluation name={collection} select={setCollection} />
-          ) : !cat || !scenario || !proposal ? (
-            <>
-              <h1>{page}</h1>
-              {page === 'Approval Centre' && <PolicyApprovals chat={demoChat} />}
-              {catalog.error ? (
-                <Notice>
-                  {catalog.error}{' '}
-                  <button onClick={catalog.retry}>Reconnect</button>
-                </Notice>
-              ) : (
-                <Empty>
-                  {cat
-                    ? 'No scenarios registered.'
-                    : 'Connecting to the local observatory…'}
-                </Empty>
-              )}
-            </>
-          ) : page === 'Execution Lab' ? (
+          ) : labPage ? (
             <Lab
               catalog={cat}
               scenario={scenario}
-              select={select}
               proposal={proposal}
               edit={setEdited}
               job={job}
-              busy={!!busy || session.recovering}
-              available={online && !!health.data?.linuxImage}
-              inspect={() => nav('Infrastructure')}
-              execute={(a, p) => void session.run(scenario.id, proposal, a, p)}
+              execute={execute}
               reset={() => {
-                select(scenario.id)
-                session.reset()
+                setEdited(undefined)
+                setJob(undefined)
               }}
               present={present}
             />
@@ -345,19 +294,12 @@ export function App() {
                   <p>
                     {page === 'System Status'
                       ? 'Local runtime readiness and research release gates.'
-                      : page === 'Overview'
-                        ? 'From an operator task to a verified infrastructure outcome.'
-                        : scenario.instruction}
+                      : scenario.instruction}
                   </p>
                 </div>
               </div>
-              {page === 'Approval Centre' && <PolicyApprovals chat={demoChat} />}
-              {[
-                'Infrastructure',
-                'Gateway Inspector',
-                'Approval Centre',
-                'Audit Explorer',
-              ].includes(page) && (
+              {page === 'Approval Centre' && <PolicyApprovals chat={taskChat} />}
+              {['Infrastructure', 'Approval Centre'].includes(page) && (
                 <div className="run-context">
                   <span className="inline">
                     <FlaskConical size={15} /> {scenario.name}
@@ -388,67 +330,11 @@ export function App() {
                   proposal={proposal}
                 />
               )}
-              {page === 'Gateway Inspector' && (
-                <Trace key={run?.id} run={run} />
-              )}
-              {page === 'Audit Explorer' && <Audit run={run} />}
               {page === 'Approval Centre' && (
                 <Approvals run={run} scenario={scenario} />
               )}
               {page === 'Policies and Scopes' && (
                 <Policies cat={cat} scenario={scenario} />
-              )}
-              {page === 'Overview' && (
-                <>
-                  <div className="flow-grid">
-                    {[
-                      [
-                        BookOpen,
-                        'Operator task',
-                        'The trusted task fixes the capability scope.',
-                      ],
-                      [
-                        FlaskConical,
-                        'Tool proposal',
-                        'The agent submits a structured request.',
-                      ],
-                      [
-                        ShieldCheck,
-                        'Gateway',
-                        'Configuration C evaluates scope, policy and risk.',
-                      ],
-                      [
-                        Boxes,
-                        'Simulator',
-                        'The receipt and success oracle establish the outcome.',
-                      ],
-                    ].map(([I, title, desc]) => {
-                      const Icon = I as typeof BookOpen
-                      return (
-                        <section className="panel tile" key={String(title)}>
-                          <Icon />
-                          <h2>{String(title)}</h2>
-                          <p>{String(desc)}</p>
-                        </section>
-                      )
-                    })}
-                  </div>
-                  <div className="panel padded">
-                    <h2>Research evidence</h2>
-                    <p>
-                      Interactive comparisons use fixed proposals. Signed
-                      rehearsals have their own admission rules, paired trials
-                      and denominators.
-                    </p>
-                    <button
-                      className="secondary"
-                      onClick={() => nav('Evaluation')}
-                    >
-                      <Archive size={16} />
-                      Open recorded evidence
-                    </button>
-                  </div>
-                </>
               )}
               {page === 'System Status' && (
                 <section className="panel padded">
@@ -510,15 +396,13 @@ export function App() {
             <span>
               {demoPage
                 ? 'Workspace simulation'
-                : mode === 'recorded'
+                : evaluationPage
                   ? collection === 'hosted'
                     ? 'Mocked provider rehearsal'
                     : 'Recorded evidence'
-                  : mode === 'live'
-                    ? 'Live LLM unavailable'
-                    : 'Scripted runtime'}{' '}
+                  : simulationLabel}{' '}
               ·{' '}
-              {!demoPage && job && mode === 'scripted'
+              {!demoPage && !evaluationPage && job
                 ? job.id.slice(0, 8)
                 : 'Local observatory'}
             </span>
