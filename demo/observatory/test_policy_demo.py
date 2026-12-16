@@ -54,6 +54,7 @@ def test_edit_file_previews_exact_diff_and_saves_only_with_approval(demo, edit_t
         "-# Task Execution tool calls\n+# Task Execution examples\n \n Example commands.\n"
     )}
     assert edit_target.read_bytes() == ORIGINAL
+    assert demo("resume")["turns"][0]["steps"][0] == pending
     with pytest.raises(ValueError, match="Invalid review"):
         demo("review", approvalId=pending["approvalId"], approved=True, preview={"diff": "other edit"})
 
@@ -64,6 +65,7 @@ def test_edit_file_previews_exact_diff_and_saves_only_with_approval(demo, edit_t
     assert edit_target.stat().st_mode & 0o777 == 0o640
     assert edit_target.stat().st_ino != original_inode
     assert list(edit_target.parent.iterdir()) == [edit_target]
+    assert demo("resume")["turns"][0]["steps"][0] == saved
     assert demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0] == saved
 
 

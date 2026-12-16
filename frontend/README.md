@@ -45,6 +45,8 @@ The adapter reads the active rules and enabled tools from [config/policy_demo.js
 
 The local editor is available only in **Task Execution**. The allowlist contains `frontend/POLICY_DEMO_TOOLS.md` and `frontend/src/Infrastructure.tsx`. The original text must appear exactly once. If the file changes on disk after the diff is prepared, submit the request again and review the new diff. [Frontend code-edit examples](POLICY_DEMO_TOOLS.md#edit-the-infrastructure-component)
 
+Changing frontend source can cause the development server to reload the page. Approval Centre restores pending and completed requests on reload in the same tab while the adapter session is active.
+
 ## Start locally
 
 Use Node.js 22.12 or later and run the frontend commands below to open the Execution Lab. It requires no Python adapter, Docker, or API key. The current comparison is available in Infrastructure and Approval Centre until you select another task, choose **Fresh comparison**, or reload the page.
@@ -77,8 +79,8 @@ If the release image is unavailable, build the portable demonstration image with
 | --- | --- |
 | `GET /api/status` | Checkout revision, local image availability and disabled live mode |
 | `GET /api/catalog` | Trusted tasks, scenario metadata, safe initial snapshots, tool schemas, scopes and guardrail |
-| `POST /api/policy-demo` | Starts, updates or resets a protected chat session. Review decisions reference a server-issued approval ID. |
-| `POST /api/unprotected-execution` | Starts, updates or resets a separate unprotected chat session. |
+| `POST /api/policy-demo` | Starts, resumes, updates or resets a protected chat session. Review decisions reference a server-issued approval ID. |
+| `POST /api/unprotected-execution` | Starts, resumes, updates or resets a separate unprotected chat session. |
 | `POST /api/compare` | Starts a comparison from a scenario ID, selected arms, approval profile, UUID submission key and one structured tool proposal |
 | `GET /api/comparison/{key}` | Looks up an accepted submission by its original UUID |
 | `GET /api/runs/{id}` | Comparison by server-issued ID, including independent arm outcomes and evidence |

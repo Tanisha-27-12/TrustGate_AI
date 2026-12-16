@@ -299,6 +299,8 @@ class DemoSessions:
     @staticmethod
     def update(session, operation, body):
         fields = {"session", "operation"}
+        if operation == "resume" and set(body) == fields:
+            return
         if operation == "message" and set(body) == fields | {"message", "requestId"}:
             message, request_id = body["message"], body["requestId"]
             if (not isinstance(message, str) or not 0 < len(message.strip()) <= 4000

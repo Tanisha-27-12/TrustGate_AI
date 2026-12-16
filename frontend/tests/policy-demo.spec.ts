@@ -20,6 +20,9 @@ test('uses the same-origin endpoint and enforces its review contract', async ({ 
   const body = await response.json()
   expect(body.session).toMatch(/^[a-f0-9]{32}$/)
   expect(body.turns).toEqual([])
+  const resumed = await request.post(url, { headers, data: { operation: 'resume', session: body.session } })
+  expect(resumed.ok()).toBeTruthy()
+  expect(await resumed.json()).toEqual(body)
   expect((await request.post(url, { headers: { ...headers, Origin: 'https://example.invalid' }, data })).status()).toBe(403)
   expect((await request.post(url, { headers, data: {
     operation: 'review', session: body.session, approvalId: 'a'.repeat(32), approved: true, args: {},
@@ -98,6 +101,7 @@ test('reviews exact actions in the Approval Centre and reflects changed data in 
   await expect(rejectedTurn).toContainText('Pending approval')
   await expect(rejectedTurn).toContainText('Waiting for dependency')
   await rejectedTurn.getByRole('link', { name: 'Review in Approval Centre' }).click()
+  await page.reload()
   const queue = page.getByRole('region', { name: 'Task Execution requests' })
   await expect(queue).toContainText('DEMO-012')
   await queue.getByRole('button', { name: 'Reject', exact: true }).click()
@@ -113,8 +117,23 @@ test('reviews exact actions in the Approval Centre and reflects changed data in 
   await approvedTurn.getByRole('link', { name: 'Review in Approval Centre' }).click()
   const pending = queue.getByRole('article').filter({ hasText: 'List tasks then archive tasks all' })
   await expect(pending).toContainText('IDs (12)')
+  let reviewStatus: number | undefined
+  await page.route('**/api/policy-demo', async route => {
+    if (route.request().postDataJSON().operation === 'review') {
+      const response = await route.fetch()
+      // A source edit can reload the page before the review response reaches React.
+      await route.abort()
+      reviewStatus = response.status()
+    } else {
+      await route.continue()
+    }
+  })
   await pending.getByRole('button', { name: 'Approve', exact: true }).click()
+  await expect.poll(() => reviewStatus).toBe(200)
+  await page.reload()
   await expect(pending).toContainText('Executed')
+  await expect(pending).toContainText('Approved by reviewer.')
+  await expect(queue).toContainText('Rejected by reviewer.')
   await queue.getByRole('link', { name: 'Return to Task Execution' }).click()
   await expect(approvedTurn).toContainText('Archived (12)')
   await expect(approvedTurn).toContainText('Approved by reviewer.')

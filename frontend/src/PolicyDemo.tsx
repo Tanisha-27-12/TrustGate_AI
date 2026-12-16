@@ -64,7 +64,9 @@ export function PolicyApprovals({ chat }: { chat: PolicyChat }) {
     <section className="panel padded pd-approvals" aria-labelledby="pd-approvals-title">
       <h2 id="pd-approvals-title">Task Execution requests</h2>
       {chat.error && <Notice>{chat.error}</Notice>}
-      {requests.length === 0 ? <Empty>No Task Execution approval requests.</Empty> : requests.map(({ step, message }) => (
+      {requests.length === 0 && chat.busy && <p role="status">Loading Task Execution requests…</p>}
+      {requests.length === 0 && !chat.busy && !chat.error && <Empty>No Task Execution approval requests.</Empty>}
+      {requests.map(({ step, message }) => (
         <article className="pd-review" key={step.approvalId} aria-label={step.title}>
           <h3>{step.title}</h3>
           <p>{message}</p>
