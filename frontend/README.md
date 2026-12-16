@@ -4,7 +4,7 @@ The Execution Lab compares a fixed sequence across three security configurations
 
 ## Task execution chats
 
-**Task Execution** runs workspace tools through the local adapter and sends requests that need review to the **Approval Centre**. **Unprotected Execution** runs the same tools without policy checks or approvals. Each chat has a separate synthetic workspace. **Reset demo** reseeds the current workspace and clears its conversation and reviews. [Workspace chat](http://127.0.0.1:5173/demo)
+**Task Execution** runs simulator tools and can propose an edit to a local checkout file through the Python adapter. **Approval Centre** handles requests that need review. **Unprotected Execution** runs simulator tools in a separate workspace without policy checks or approvals. **Reset demo** reseeds the current simulator workspace and clears its conversation and reviews. [Workspace chat](http://127.0.0.1:5173/demo)
 
 Start the API from the repository root in one terminal.
 
@@ -30,6 +30,20 @@ Without a provider, enter a tool name with arguments. The adapter accepts spaced
 4. In **Unprotected Execution**, submit the same archive request. The archive executes immediately in that chat’s workspace.
 
 The adapter reads the active rules and enabled tools from [config/policy_demo.json](../config/policy_demo.json) at each policy check. An approved proposal goes through the same checks before it runs.
+
+### Edit the examples file in VS Code
+
+1. Open this checkout in VS Code and save any changes to `frontend/POLICY_DEMO_TOOLS.md`.
+2. Restart the Python adapter if it was already running. With the adapter and frontend running, paste this into **Task Execution**. The command works without an API key.
+
+   ```text
+   Edit file frontend/POLICY_DEMO_TOOLS.md replace "# Task Execution tool calls" with "# Task Execution examples"
+   ```
+
+3. Follow **Review in Approval Centre**. Check the file path and unified diff, then select **Approve**. The request shows **Executed** after the adapter saves the file. Selecting **Reject** leaves the file as it was.
+4. Open `frontend/POLICY_DEMO_TOOLS.md` in VS Code and check that the first heading reads **Task Execution examples**. In a Git checkout, you can also select the file in **Source Control** to inspect the local diff.
+
+The local editor is available only in **Task Execution**. The allowlist contains `frontend/POLICY_DEMO_TOOLS.md` and `frontend/src/Infrastructure.tsx`. The original text must appear exactly once. If the file changes on disk after the diff is prepared, submit the request again and review the new diff. [Frontend code-edit examples](POLICY_DEMO_TOOLS.md#edit-the-infrastructure-component)
 
 ## Start locally
 

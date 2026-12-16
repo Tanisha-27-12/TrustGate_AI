@@ -8,6 +8,7 @@ const stepSchema = z.object({
   status: z.enum(['waiting', 'pending', 'executed', 'failed', 'blocked', 'rejected', 'skipped']),
   detail: z.string(),
   args: z.record(z.string(), z.unknown()).optional(),
+  preview: z.object({ path: z.string(), diff: z.string() }).optional(),
   rule: z.object({
     id: z.string(),
     effect: z.enum(['Allow', 'Block', 'Needs approval']),

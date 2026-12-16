@@ -65,12 +65,13 @@ replays the verified public release evidence.
 ### Start the frontend
 
 Start the local Python adapter and the React frontend to use **Task Execution**.
-The chat runs tasks against a shared simulated workspace and sends pending
-requests to the **Approval Centre**. **Unprotected Execution** runs the
-same simulator tools in a separate workspace without policy checks or approvals.
+The chat runs simulator tools and can propose a local file edit for review in
+**Approval Centre**. **Unprotected Execution** runs simulator tools in a
+separate workspace without policy checks or approvals.
 Export a Gemini or OpenRouter API key
 to enable free-form interpretation and model-written summaries.
 [Workspace chat](http://127.0.0.1:5173/demo) · [Setup and provider configuration](frontend/README.md#task-execution-chats)
+· [Try a local file edit](frontend/README.md#edit-the-examples-file-in-vs-code)
 
 The root URL printed by Vite opens **Execution Lab**. **Rule-based simulation** runs with the frontend alone.
 [Runtime Observatory setup](frontend/README.md#start-locally)

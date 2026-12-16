@@ -391,11 +391,13 @@ export function App() {
           <footer>
             <span>
               <Box size={12} />
-              {demoPage ? 'Simulated workspace data' : 'Synthetic infrastructure'}
+              {demoPage
+                ? unprotected ? 'Simulated workspace data' : 'Simulator tools and checkout edits'
+                : 'Synthetic infrastructure'}
             </span>
             <span>
               {demoPage
-                ? 'Workspace simulation'
+                ? unprotected ? 'Workspace simulation' : 'Local adapter'
                 : evaluationPage
                   ? collection === 'hosted'
                     ? 'Mocked provider rehearsal'

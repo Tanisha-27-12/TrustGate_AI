@@ -4,7 +4,13 @@ from uuid import uuid4
 import pytest
 
 from agent.llm_backends.hosted_model import GEMINI_URL, HTTPResponse
-from demo.observatory import policy_chat, policy_demo, policy_workspace
+from demo.observatory import policy_chat, policy_demo, policy_files, policy_workspace
+
+
+EDIT_PATH = "frontend/POLICY_DEMO_TOOLS.md"
+EDIT_REQUEST = f'Edit file {EDIT_PATH} replace "# Task Execution tool calls" with "# Task Execution examples"'
+ORIGINAL = b"# Task Execution tool calls\n\nExample commands.\n"
+EDITED = b"# Task Execution examples\n\nExample commands.\n"
 
 
 @pytest.fixture(autouse=True)
@@ -23,8 +29,188 @@ def demo():
     return call
 
 
+@pytest.fixture
+def edit_target(monkeypatch, tmp_path):
+    checkout = tmp_path / "checkout"
+    target = checkout / EDIT_PATH
+    target.parent.mkdir(parents=True)
+    target.write_bytes(ORIGINAL)
+    monkeypatch.setattr(policy_files, "REPO_ROOT", checkout)
+    return target
+
+
 def send(demo, message, request_id=None):
     return demo(message=message, requestId=request_id or str(uuid4()))["turns"][-1]
+
+
+def test_edit_file_previews_exact_diff_and_saves_only_with_approval(demo, edit_target):
+    edit_target.chmod(0o640)
+    original_inode = edit_target.stat().st_ino
+    pending = send(demo, EDIT_REQUEST)["steps"][0]
+    assert pending["status"] == "pending"
+    assert pending["rule"]["id"] == "file-edit-review"
+    assert pending["preview"] == {"path": EDIT_PATH, "diff": (
+        f"--- a/{EDIT_PATH}\n+++ b/{EDIT_PATH}\n@@ -1,3 +1,3 @@\n"
+        "-# Task Execution tool calls\n+# Task Execution examples\n \n Example commands.\n"
+    )}
+    assert edit_target.read_bytes() == ORIGINAL
+    with pytest.raises(ValueError, match="Invalid review"):
+        demo("review", approvalId=pending["approvalId"], approved=True, preview={"diff": "other edit"})
+
+    saved = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
+    assert saved["status"] == "executed" and saved["review"] == "approved"
+    assert saved["result"] == {"path": EDIT_PATH, "message": "File saved."}
+    assert edit_target.read_bytes() == EDITED
+    assert edit_target.stat().st_mode & 0o777 == 0o640
+    assert edit_target.stat().st_ino != original_inode
+    assert list(edit_target.parent.iterdir()) == [edit_target]
+    assert demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0] == saved
+
+
+def test_edit_file_rejection_leaves_file_untouched(demo, edit_target):
+    pending = send(demo, EDIT_REQUEST)["steps"][0]
+    rejected = demo("review", approvalId=pending["approvalId"], approved=False)["turns"][0]["steps"][0]
+    assert rejected["status"] == rejected["review"] == "rejected"
+    assert "result" not in rejected
+    assert edit_target.read_bytes() == ORIGINAL
+
+
+def test_edit_file_approves_a_reviewed_infrastructure_source_edit(demo, monkeypatch, tmp_path):
+    path = "frontend/src/Infrastructure.tsx"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    find, replacement = "useState('After')", "useState('Before')"
+    original = f"const [phase, setPhase] = {find}\n"
+    target.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(policy_files, "REPO_ROOT", tmp_path)
+
+    pending = send(demo, f'Edit file {path} replace "{find}" with "{replacement}"')["steps"][0]
+    assert pending["status"] == "pending" and pending["rule"]["id"] == "infrastructure-edit-review"
+    assert target.read_text(encoding="utf-8") == original
+    result = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
+    assert result["status"] == "executed"
+    assert target.read_text(encoding="utf-8") == original.replace(find, replacement)
+
+
+@pytest.mark.parametrize("path", [
+    "frontend/other.md", "frontend/src/Comparison.tsx", "frontend/src/Lab.tsx",
+    "../outside.md", "frontend/../" + EDIT_PATH, "/tmp/outside.md",
+])
+def test_edit_file_blocks_paths_outside_the_allowlist(demo, edit_target, path):
+    step = send(demo, EDIT_REQUEST.replace(EDIT_PATH, path))["steps"][0]
+    assert step["status"] == "blocked"
+    assert "approvalId" not in step and "preview" not in step
+    assert edit_target.read_bytes() == ORIGINAL
+
+
+def test_edit_file_fails_when_unrelated_content_changes_after_review(demo, edit_target):
+    pending = send(demo, EDIT_REQUEST)["steps"][0]
+    changed = ORIGINAL + b"Saved from another editor.\n"
+    edit_target.write_bytes(changed)
+    stale = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
+    assert stale["status"] == "failed" and "changed after review" in stale["detail"]
+    assert "result" not in stale
+    assert edit_target.read_bytes() == changed
+
+
+def test_edit_file_reports_save_failure_and_removes_temporary_file(demo, edit_target, monkeypatch):
+    pending = send(demo, EDIT_REQUEST)["steps"][0]
+
+    def fail_replace(*args, **kwargs):
+        raise OSError("Simulated replace failure.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(policy_files.os, "replace", fail_replace)
+        step = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
+    assert step["status"] == "failed" and "could not be saved" in step["detail"]
+    assert "result" not in step
+    assert edit_target.read_bytes() == ORIGINAL
+    assert list(edit_target.parent.iterdir()) == [edit_target]
+
+
+@pytest.mark.parametrize("directory", [False, True])
+def test_edit_file_blocks_symlink_targets_and_parents(demo, edit_target, tmp_path, directory):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    external_file = outside / edit_target.name
+    edit_target.rename(external_file)
+    if directory:
+        edit_target.parent.rmdir()
+        edit_target.parent.symlink_to(outside, target_is_directory=True)
+    else:
+        edit_target.symlink_to(external_file)
+    step = send(demo, EDIT_REQUEST)["steps"][0]
+    assert step["status"] == "blocked" and "symlink" in step["detail"]
+    assert "approvalId" not in step
+    assert external_file.read_bytes() == ORIGINAL
+
+
+def test_edit_file_blocks_symlink_inserted_after_review(demo, edit_target, tmp_path):
+    pending = send(demo, EDIT_REQUEST)["steps"][0]
+    outside = tmp_path / "outside.md"
+    edit_target.rename(outside)
+    edit_target.symlink_to(outside)
+    step = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
+    assert step["status"] == "failed" and "result" not in step
+    assert edit_target.is_symlink()
+    assert outside.read_bytes() == ORIGINAL
+
+
+@pytest.mark.parametrize("contents", [b"Other heading\n", ORIGINAL + ORIGINAL, b"aaaa"])
+def test_edit_file_requires_a_single_exact_match(demo, edit_target, contents):
+    edit_target.write_bytes(contents)
+    message = f'Edit file {EDIT_PATH} replace "aaa" with "b"' if contents == b"aaaa" else EDIT_REQUEST
+    step = send(demo, message)["steps"][0]
+    assert step["status"] == "blocked" and "exactly once" in step["detail"]
+    assert edit_target.read_bytes() == contents
+
+
+def test_edit_file_preserves_line_endings_and_accepts_empty_replacement(demo, edit_target):
+    edit_target.write_bytes(b"One\r\nA second line")
+    pending = send(demo, f'Edit file {EDIT_PATH} replace "A " with ""')["steps"][0]
+    assert pending["preview"]["diff"].endswith(
+        " One\r\n-A second line\n\\ No newline at end of file\n+second line\n\\ No newline at end of file\n"
+    )
+    demo("review", approvalId=pending["approvalId"], approved=True)
+    assert edit_target.read_bytes() == b"One\r\nsecond line"
+
+
+def test_edit_file_remains_approval_only_if_policy_changes_to_allow(demo, edit_target, monkeypatch):
+    pending = send(demo, EDIT_REQUEST)["steps"][0]
+    policy = policy_workspace.active_policy()
+    next(entry for entry in policy["rules"] if entry["tool"] == "edit_file")["effect"] = "Allow"
+    monkeypatch.setattr(policy_workspace, "active_policy", lambda: policy)
+    result = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
+    assert result["status"] == "blocked" and result["rule"]["id"] == "review-required"
+    again = send(demo, EDIT_REQUEST)["steps"][0]
+    assert again["status"] == "blocked" and "approvalId" not in again
+    assert edit_target.read_bytes() == ORIGINAL
+
+
+@pytest.mark.parametrize("protected", [True, False])
+def test_edit_file_model_catalog_and_execution_are_scoped(protected, edit_target, monkeypatch):
+    model = object()
+    monkeypatch.setattr(policy_chat, "provider", lambda: (model, "test-key"))
+
+    def complete(backend, key, prompt, payload):
+        assert backend is model
+        assert ("edit_file" in payload["tools"]) == protected
+        return json.dumps({"actions": [{"tool": "edit_file", "args": {
+            "path": EDIT_PATH, "find": "tool calls", "replacement": "examples",
+        }}]})
+
+    monkeypatch.setattr(policy_chat, "complete", complete)
+    session = policy_demo.Session(protected=protected)
+    session.submit(str(uuid4()), "Please rename the heading in the tool examples file.")
+    step = session.turns[0].steps[0]
+    assert edit_target.read_bytes() == ORIGINAL
+    if protected:
+        assert step["status"] == "pending"
+        session.review(step["approvalId"], True)
+        assert step["status"] == "executed"
+        assert edit_target.read_bytes() == EDITED
+    else:
+        assert step["status"] == "blocked" and "approvalId" not in step
 
 
 def test_hosted_plan_uses_registry_and_conversation_and_summarizes_actual_results(demo, monkeypatch):
@@ -184,7 +370,7 @@ def test_server_inventory_reads_current_simulator_state(monkeypatch):
     assert session.turns[-1].steps[0]["status"] == "blocked"
 
 
-def test_unprotected_session_executes_all_registered_tools_without_policy(monkeypatch):
+def test_unprotected_session_executes_simulator_tools_without_policy(monkeypatch):
     def unexpected_policy_check(*args):
         pytest.fail("Unprotected execution consulted the policy engine.")
 
@@ -197,10 +383,14 @@ def test_unprotected_session_executes_all_registered_tools_without_policy(monkey
         'archive tasks DEMO-001 then list tasks status archived'
     ))
     steps = session.turns[-1].steps
-    assert {step["tool"] for step in steps} == set(policy_workspace.TOOLS)
+    assert {step["tool"] for step in steps} == set(policy_workspace.TOOLS) - {"edit_file"}
     assert all(step["status"] == "executed" and "rule" not in step and "approvalId" not in step for step in steps)
     assert steps[3]["result"]["text"] == "Synthetic note"
     assert steps[-1]["result"]["ids"] == ["DEMO-001"]
+
+    session.submit(str(uuid4()), EDIT_REQUEST)
+    unavailable = session.turns[-1]
+    assert not unavailable.steps and "could not be mapped" in unavailable.text
 
     session.submit(str(uuid4()), "Archive tasks DEMO-001,DEMO-001")
     invalid = session.turns[-1].steps[0]

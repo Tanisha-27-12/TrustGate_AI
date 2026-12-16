@@ -132,6 +132,22 @@
   margin: 0;
   color: var(--text);
 }
+.pd-file-preview {
+  margin: 10px 0;
+}
+.pd-file-preview pre {
+  max-height: 22rem;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #101619;
+  color: var(--text);
+  font-family: var(--mono);
+  white-space: pre;
+  overflow-wrap: normal;
+}
 .pd-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

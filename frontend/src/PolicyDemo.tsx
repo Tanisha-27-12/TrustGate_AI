@@ -69,7 +69,12 @@ export function PolicyApprovals({ chat }: { chat: PolicyChat }) {
           <h3>{step.title}</h3>
           <p>{message}</p>
           {step.detail && <p>{step.detail}</p>}
-          {step.args && <ToolResult result={step.args} />}
+          {step.preview ? (
+            <div className="pd-file-preview">
+              <p><code>{step.preview.path}</code></p>
+              <pre tabIndex={0} aria-label="Proposed file diff"><code>{step.preview.diff}</code></pre>
+            </div>
+          ) : step.args && <ToolResult result={step.args} />}
           <div className="pd-buttons">
             <StepStatus step={step} />
             {step.status === 'pending' ? (
@@ -122,7 +127,7 @@ export function PolicyDemo({ chat, unprotected }: { chat: PolicyChat; unprotecte
         <h1>{title}</h1>
         <p>{unprotected
           ? 'Run tasks in a separate simulator workspace without policy checks or approvals.'
-          : 'Run tasks in the simulator and see each policy decision and tool result.'}</p>
+          : 'Run workspace tools and review proposed checkout file edits in Approval Centre.'}</p>
       </div>
       <section className="panel pd-panel" aria-labelledby="pd-chat-title">
         <div className="pd-panel-head">

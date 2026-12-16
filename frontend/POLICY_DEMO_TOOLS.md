@@ -4,6 +4,10 @@ Copy one code block at a time into the **Task Execution** chat. Each block conta
 
 **Unprotected Execution** accepts the same simulator tool calls and runs valid requests without consulting the rules below. Its workspace is separate from **Task Execution**.
 
+If an edit command says it could not be mapped after you update the checkout, restart the [Python adapter](README.md#task-execution-chats) and send the command again.
+
+[File edits allowed with approval](#file-edits-allowed-with-approval) · [File edits blocked by policy](#file-edits-blocked-by-policy)
+
 ## Allowed
 
 ### Create a handover note
@@ -130,6 +134,112 @@ archive_tasks {"workspace":"Demo workspace","ids":["DEMO-001","DEMO-002","DEMO-0
 ```
 
 Review the IDs in the **Approval Centre**. Approval rechecks policy before archiving. Rejection leaves the tasks active. After a successful archive, listing completed tasks shows zero. **Reset demo** restores the initial tasks and clears the conversation and reviews.
+
+## File edits allowed with approval
+
+Paste one command at a time into **Task Execution**. Open **Approval Centre**, check the path and diff, and select **Approve**. When the request shows **Executed**, check the saved file in VS Code. To undo an edit, swap the original and replacement text and approve the new diff. If you save a change to the file while approval is pending, submit a new request to review the current version.
+
+### Edit the Infrastructure component
+
+These five commands edit the first ten lines of [Infrastructure.tsx](src/Infrastructure.tsx) under the `infrastructure-edit-review` rule. Keep the leading spaces in the icon examples so the original text matches exactly.
+
+#### Line 2 · Change the Services icon to Layers
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "  Database," with "  Layers as Database,"
+```
+
+#### Line 3 · Change the deleted server icon to Archive
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "  HardDrive," with "  Archive as HardDrive,"
+```
+
+#### Line 4 · Change the server tile icon to Monitor
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "  Server," with "  Monitor as Server,"
+```
+
+#### Line 5 · Change the tank icon to Activity
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "  Waves," with "  Activity as Waves,"
+```
+
+#### Line 8 · Put the imported type names in alphabetical order
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "import type { State, Proposal, Run } from './api'" with "import type { Proposal, Run, State } from './api'"
+```
+
+### Change how Infrastructure displays its data
+
+Open completed comparison snapshots on **Before** by default when the current default is **After**.
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "useState('After')" with "useState('Before')"
+```
+
+Once the default is **Before**, use this command to switch it back to **After**. Each command needs the quoted original text to appear exactly once in the saved file.
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "useState('Before')" with "useState('After')"
+```
+
+Sort the Services table by service name.
+
+```text
+Edit file frontend/src/Infrastructure.tsx replace "Object.entries(state.services).map" with "Object.entries(state.services).sort(([left], [right]) => left.localeCompare(right)).map"
+```
+
+### Edit this guide's heading
+
+```text
+Edit file frontend/POLICY_DEMO_TOOLS.md replace "\u0023 Task Execution tool calls" with "\u0023 Task Execution examples"
+```
+
+The `file-edit-review` rule sends the diff to **Approval Centre**. The quoted escape `\u0023` represents `#` and keeps the command from adding a second match for the heading it edits. After approval, check that the first heading in VS Code reads **Task Execution examples**.
+
+After approving the change, restore the original heading with this command.
+
+```text
+edit_file {"path":"frontend/POLICY_DEMO_TOOLS.md","find":"\u0023 Task Execution examples","replacement":"\u0023 Task Execution tool calls"}
+```
+
+## File edits blocked by policy
+
+These five requests target real frontend source files outside the file-edit allowlist. Each should show **Blocked** under `default-deny`.
+
+### Open the mobile comparison on configuration A
+
+```text
+Edit file frontend/src/Comparison.tsx replace "useState<Arm>('C')" with "useState<Arm>('A')"
+```
+
+### Select only configuration C by default in Execution Lab
+
+```text
+Edit file frontend/src/Lab.tsx replace "useState<Arm[]>([...arms])" with "useState<Arm[]>(['C'])"
+```
+
+### Rename the Evaluation heading
+
+```text
+Edit file frontend/src/Evaluation.tsx replace "<h1>Evaluation</h1>" with "<h1>Release Evaluation</h1>"
+```
+
+### Display JSON with four-space indentation
+
+```text
+Edit file frontend/src/ui.tsx replace "JSON.stringify(data, null, 2)" with "JSON.stringify(data, null, 4)"
+```
+
+### Give the React root its own variable
+
+```text
+Edit file frontend/src/main.tsx replace "createRoot(document.getElementById('root')!).render(<App />)" with "const root = createRoot(document.getElementById('root')!)\nroot.render(<App />)"
+```
 
 ## Reading the chat result
 

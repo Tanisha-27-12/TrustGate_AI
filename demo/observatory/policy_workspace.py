@@ -1,4 +1,4 @@
-"""The Policy Demo's synthetic workspace, tool registry, and active policy."""
+"""The Policy Demo's workspace, tool registry, and active policy."""
 
 from dataclasses import dataclass, field
 import json
@@ -8,6 +8,8 @@ from typing import Callable
 
 from sim.simulator import apply_tool, default_state
 from ztr.schemas import load_tool_registry
+
+from .policy_files import edit_file, prepare_edit
 
 POLICY_PATH = Path(__file__).resolve().parents[2] / "config/policy_demo.json"
 WORKSPACE = "Demo workspace"
@@ -84,6 +86,8 @@ class Tool:
     description: str
     args: dict
     run: Callable
+    prepare_review: Callable | None = None
+    command_connectors: tuple[str, ...] = ()
 
     def defaults(self):
         return {name: spec["default"] for name, spec in self.args.items() if "default" in spec}
@@ -107,6 +111,15 @@ TOOLS = {
                           {"ids": {"type": "array", "maxItems": 100, "itemPattern": r"DEMO-[0-9]{3}",
                                    "selection": "all", "selects": "all currently completed task IDs"},
                            "workspace": WORKSPACE_ARG}, archive_tasks),
+    "edit_file": Tool(
+        "Edit file",
+        "Replace one exact occurrence of find with replacement in a repository-relative file. "
+        "Preserve both text values verbatim. This operation requires human review of the diff.",
+        {"path": {"type": "string", "maxLength": 160},
+         "find": {"type": "string", "minLength": 1, "maxLength": 4000},
+         "replacement": {"type": "string", "minLength": 0, "maxLength": 4000}},
+        edit_file, prepare_review=prepare_edit, command_connectors=("replace",),
+    ),
 }
 
 
@@ -117,7 +130,8 @@ def validate_args(tool, args):
         value = args[name]
         if spec["type"] == "string":
             valid = (
-                isinstance(value, str) and 0 < len(value) <= spec["maxLength"] and value.strip()
+                isinstance(value, str) and len(value) <= spec["maxLength"]
+                and (len(value) >= spec["minLength"] if "minLength" in spec else bool(value.strip()))
                 and "\x00" not in value and (not spec.get("pattern") or re.fullmatch(spec["pattern"], value))
             )
         elif spec["type"] == "array":

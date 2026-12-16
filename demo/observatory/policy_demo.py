@@ -1,4 +1,4 @@
-"""Server-owned simulator chat sessions, execution, and human review."""
+"""Server-owned workspace chat sessions, execution, and human review."""
 
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -40,11 +40,18 @@ def dependencies(action):
     }
 
 
-def missing_args(action):
-    tool = TOOLS.get(action["tool"])
+def missing_args(action, tools):
+    tool = tools.get(action["tool"])
     if not tool or action["args"].keys() - tool.args.keys():
         return []
     return [name for name in tool.args if name not in action["args"] and name not in tool.defaults()]
+
+
+def check_policy(name, tool, args):
+    decision = authorize(name, args)
+    if tool.prepare_review and decision["effect"] == "Allow":
+        return rule("review-required", "Block", "This tool requires an explicit approval rule.")
+    return decision
 
 
 @dataclass
@@ -54,8 +61,13 @@ class Session:
     turns: list = field(default_factory=list)
     draft: tuple | None = None
     model_context: list = field(default_factory=list)
+    prepared_reviews: dict = field(default_factory=dict)
     lock: Lock = field(default_factory=Lock)
     last_used: float = field(default_factory=monotonic)
+
+    @property
+    def tools(self):
+        return TOOLS if self.protected else {name: tool for name, tool in TOOLS.items() if not tool.prepare_review}
 
     def view(self, session_id):
         return deepcopy({"session": session_id, "turns": [turn.view() for turn in self.turns]})
@@ -72,12 +84,13 @@ class Session:
         document_paths = [
             path for path in self.workspace.documents if not self.protected or path.startswith("/public/")
         ]
-        plan = policy_chat.interpret(message, TOOLS, self.model_context[-8:], self.draft, document_paths)
+        tools = self.tools
+        plan = policy_chat.interpret(message, tools, self.model_context[-8:], self.draft, document_paths)
         turn = Turn(request_id, message, plan.actions, text=plan.text, question=plan.question)
         for index, action in enumerate(plan.actions):
-            if missing := missing_args(action):
+            if missing := missing_args(action, tools):
                 self.draft = (index, plan.actions)
-                tool = TOOLS[action["tool"]]
+                tool = tools[action["tool"]]
                 name = missing[0].replace("_", " ")
                 turn.text = f"What {name} should I use for the {tool.title.lower()} action?"
                 turn.question = True
@@ -86,7 +99,7 @@ class Session:
             if not plan.question:
                 self.draft = None
             turn.steps = [
-                {"tool": action["tool"], "title": TOOLS[action["tool"]].title if action["tool"] in TOOLS else action["tool"],
+                {"tool": action["tool"], "title": tools[action["tool"]].title if action["tool"] in tools else action["tool"],
                  "status": "waiting", "detail": "Waiting for an earlier action to complete."}
                 for action in turn.actions
             ]
@@ -115,14 +128,15 @@ class Session:
             if "remaining" in result:
                 fact["remaining"] = result["remaining"]
             facts.append(fact)
-        if facts:
+        # File edits use the adapter's authoritative status throughout review and save.
+        if facts and all(fact["tool"] != "edit_file" for fact in facts):
             turn.summary = policy_chat.summarize(facts)
 
     def prepare(self, turn, action, step):
         name = action["tool"]
-        tool = TOOLS.get(name)
+        tool = self.tools.get(name)
         if tool is None:
-            self.reject_input(step, "tool-scope", "This operation is unavailable in the simulator chat.")
+            self.reject_input(step, "tool-scope", "This operation is unavailable in this chat.")
             return
         args = tool.defaults() | action["args"]
         try:
@@ -147,11 +161,20 @@ class Session:
             self.execute(step)
             return
 
-        effect = self.apply_rule(step, authorize(name, args))
+        effect = self.apply_rule(step, check_policy(name, tool, args))
         if effect == "Allow":
             self.execute(step)
         elif effect == "Needs approval":
-            step.update(status="pending", approvalId=uuid4().hex)
+            approval_id = uuid4().hex
+            if tool.prepare_review:
+                try:
+                    preview, prepared = tool.prepare_review(**args)
+                except ValueError as error:
+                    self.reject_input(step, "review-preparation", str(error))
+                    return
+                step["preview"] = preview
+                self.prepared_reviews[approval_id] = prepared
+            step.update(status="pending", approvalId=approval_id)
 
     def reject_input(self, step, code, description):
         step.update(status="blocked", detail=description)
@@ -165,10 +188,16 @@ class Session:
             step["status"] = "blocked"
         return decision["effect"]
 
-    def execute(self, step):
+    def execute(self, step, prepared=None):
         workspace = deepcopy(self.workspace)
         try:
-            result = TOOLS[step["tool"]].run(workspace, **deepcopy(step["args"]))
+            tool = self.tools[step["tool"]]
+            if tool.prepare_review:
+                if prepared is None:
+                    raise ValueError("The reviewed edit is unavailable. Submit the request again.")
+                result = tool.run(prepared)
+            else:
+                result = tool.run(workspace, **deepcopy(step["args"]))
         except ValueError as error:
             step.update(status="failed", detail=str(error))
             return
@@ -193,17 +222,18 @@ class Session:
                 if step.get("approvalId") == approval_id:
                     if step["status"] != "pending":
                         return
+                    prepared = self.prepared_reviews.pop(approval_id, None)
                     step["review"] = "approved" if approved else "rejected"
                     if approved:
-                        self.approve(step)
+                        self.approve(step, prepared)
                     else:
                         step.update(status="rejected", detail="The reviewer rejected this action.")
                     self.advance(turn)
                     return
         raise ValueError("This approval request is unavailable.")
 
-    def approve(self, step):
-        tool = TOOLS.get(step["tool"])
+    def approve(self, step, prepared):
+        tool = self.tools.get(step["tool"])
         if tool is None:
             self.apply_rule(step, rule("tool-scope", "Block", "This operation is no longer available."))
             return
@@ -213,17 +243,18 @@ class Session:
             self.apply_rule(step, rule("argument-validation", "Block", str(error)))
             return
         approved_rule_id = step["rule"]["id"]
-        effect = self.apply_rule(step, authorize(step["tool"], step["args"]))
+        effect = self.apply_rule(step, check_policy(step["tool"], tool, step["args"]))
         if effect == "Needs approval" and step["rule"]["id"] != approved_rule_id:
             step.update(status="blocked", detail="The approval rule changed. Submit the request again for review.")
         elif effect != "Block":
-            self.execute(step)
+            self.execute(step, prepared)
 
     def reset(self):
         self.workspace = Workspace()
         self.turns.clear()
         self.draft = None
         self.model_context.clear()
+        self.prepared_reviews.clear()
 
 
 class DemoSessions:

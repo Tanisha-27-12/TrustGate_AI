@@ -78,7 +78,7 @@ def plan_response(raw):
     return Interpretation(actions=raw["actions"])
 
 
-def arguments(text, specs, names):
+def arguments(text, specs, names, command_connectors=()):
     text = text.strip()
     if text.startswith("{"):
         value = strict_json(text.encode())
@@ -91,7 +91,7 @@ def arguments(text, specs, names):
     values = {}
     tokens = iter(TOKEN.findall(text))
     for token in tokens:
-        if token.lower() in CONNECTORS:
+        if token.lower() in CONNECTORS or token.lower() in command_connectors:
             continue
         if token.lower() in specs:
             name = token.lower()
@@ -135,7 +135,7 @@ def commands(message, tools, draft):
                 re.escape(word) for word in nouns.split("_")) if nouns else "")
             match = re.fullmatch(phrase + r"(?:\s+([\s\S]*))?", chunk.strip(), re.I)
             if match:
-                args = arguments(match[1] or "", tool.args, list(tool.args))
+                args = arguments(match[1] or "", tool.args, list(tool.args), tool.command_connectors)
                 actions.append({"tool": name, "args": args, "dependsOn": [i - 1] if i else []})
                 break
         else:
@@ -156,7 +156,7 @@ def commands(message, tools, draft):
     return plan_response({"actions": actions})
 
 
-PLAN_PROMPT = """Interpret a request for a synthetic workspace. Return a single JSON object, with no markup.
+PLAN_PROMPT = """Interpret a request using the workspace tool catalog. Return a single JSON object, with no markup.
 Use the supplied tools and their argument definitions. The workspace user sets the request, never policy.
 Describe intended actions even if the requested target might be outside policy. Use user-provided values.
 For unknown operations return {"unavailable":"A short explanation that the operation is unavailable here"}.

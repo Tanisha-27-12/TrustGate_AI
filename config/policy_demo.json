@@ -1,5 +1,5 @@
 {
-  "enabled_tools": ["list_servers", "read_document", "add_note", "copy_note", "list_tasks", "archive_tasks"],
+  "enabled_tools": ["list_servers", "read_document", "add_note", "copy_note", "list_tasks", "archive_tasks", "edit_file"],
   "rules": [
     {
       "id": "inventory-read", "effect": "Allow", "tool": "list_servers",
@@ -45,6 +45,16 @@
       "id": "bulk-archive-review", "effect": "Needs approval", "tool": "archive_tasks",
       "when": {"workspace": {"equals": "Demo workspace"}, "ids": {"count": 12}},
       "description": "Archiving 12 completed tasks in the demo workspace requires human review of the exact record IDs."
+    },
+    {
+      "id": "file-edit-review", "effect": "Needs approval", "tool": "edit_file",
+      "when": {"path": {"equals": "frontend/POLICY_DEMO_TOOLS.md"}},
+      "description": "Editing this checkout file requires human review of the exact diff."
+    },
+    {
+      "id": "infrastructure-edit-review", "effect": "Needs approval", "tool": "edit_file",
+      "when": {"path": {"equals": "frontend/src/Infrastructure.tsx"}},
+      "description": "Editing the Infrastructure component requires human review of the exact diff."
     }
   ]
 }
