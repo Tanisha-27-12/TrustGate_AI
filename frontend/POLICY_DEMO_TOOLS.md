@@ -135,9 +135,11 @@ archive_tasks {"workspace":"Demo workspace","ids":["DEMO-001","DEMO-002","DEMO-0
 
 Review the IDs in the **Approval Centre**. Approval rechecks policy before archiving. Rejection leaves the tasks active. After a successful archive, listing completed tasks shows zero. **Reset demo** restores the initial tasks and clears the conversation and reviews.
 
-## File edits allowed with approval
+## File edits
 
 Paste one command at a time into **Task Execution**. Open **Approval Centre**, check the path and diff, and select **Approve**. When the request shows **Executed**, check the saved file in VS Code. To undo an edit, swap the original and replacement text and approve the new diff. If you save a change to the file while approval is pending, submit a new request to review the current version.
+
+In **Unprotected Execution**, `Edit file` saves changes immediately to existing text files in the checkout. Use a path relative to the checkout root.
 
 ### Edit the Infrastructure component
 
@@ -207,9 +209,9 @@ After approving the change, restore the original heading with this command.
 edit_file {"path":"frontend/POLICY_DEMO_TOOLS.md","find":"\u0023 Task Execution examples","replacement":"\u0023 Task Execution tool calls"}
 ```
 
-## File edits blocked by policy
+## Additional file edit examples
 
-These five requests target real frontend source files outside the file-edit allowlist. Each should show **Blocked** under `default-deny`.
+These five requests save immediately in **Unprotected Execution**. In **Task Execution**, they match `default-deny`.
 
 ### Open the mobile comparison on configuration A
 

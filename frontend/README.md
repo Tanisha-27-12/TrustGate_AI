@@ -43,7 +43,7 @@ The adapter reads the active rules and enabled tools from [config/policy_demo.js
 3. Follow **Review in Approval Centre**. Check the file path and unified diff, then select **Approve**. The request shows **Executed** after the adapter saves the file. Selecting **Reject** leaves the file as it was.
 4. Open `frontend/POLICY_DEMO_TOOLS.md` in VS Code and check that the first heading reads **Task Execution examples**. In a Git checkout, you can also select the file in **Source Control** to inspect the local diff.
 
-The local editor is available only in **Task Execution**. The allowlist contains `frontend/POLICY_DEMO_TOOLS.md` and `frontend/src/Infrastructure.tsx`. The original text must appear exactly once. If the file changes on disk after the diff is prepared, submit the request again and review the new diff. [Frontend code-edit examples](POLICY_DEMO_TOOLS.md#edit-the-infrastructure-component)
+In **Unprotected Execution**, `Edit file` saves changes immediately to existing text files in the checkout. **Task Execution** requires approval and limits edits to `frontend/POLICY_DEMO_TOOLS.md` and `frontend/src/Infrastructure.tsx`. The original text must appear exactly once. If the file changes on disk after the diff is prepared, submit the request again. [Frontend code-edit examples](POLICY_DEMO_TOOLS.md#edit-the-infrastructure-component)
 
 Changing frontend source can cause the development server to reload the page. Approval Centre restores pending and completed requests on reload in the same tab while the adapter session is active.
 

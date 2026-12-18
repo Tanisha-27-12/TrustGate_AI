@@ -1,4 +1,4 @@
-"""Prepare and apply reviewed edits to explicitly allowed checkout files."""
+"""Prepare and apply edits to checkout files."""
 
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -20,7 +20,7 @@ EDITABLE_PATHS = frozenset({
 })
 MAX_FILE_BYTES = 256 * 1024
 EDIT_LOCK = Lock()
-STALE = "The reviewed diff is stale because the file changed after it was prepared. Submit the edit again for review."
+STALE = "The proposed diff is stale because the file changed after it was prepared. Submit the edit again."
 
 
 @dataclass(frozen=True)
@@ -29,13 +29,16 @@ class ReviewedEdit:
     version: tuple[int, ...]
     digest: bytes
     updated: bytes
+    protected: bool
 
 
 @contextmanager
-def target_parent(path):
-    if path not in EDITABLE_PATHS:
+def target_parent(path, *, protected):
+    if protected and path not in EDITABLE_PATHS:
         raise ActionError("This repository path is outside the file edit allowlist.")
     relative = PurePosixPath(path)
+    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+        raise ActionError("Use a file path relative to and inside the checkout.")
     # Resolve each component from an open checkout directory without following links.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     with ExitStack() as stack:
@@ -66,9 +69,9 @@ def read_target(parent, name):
     return data, info
 
 
-def prepare_edit(path, find, replacement):
+def prepare_edit(path, find, replacement, *, protected=True):
     try:
-        with target_parent(path) as (parent, name):
+        with target_parent(path, protected=protected) as (parent, name):
             original, info = read_target(parent, name)
         source = original.decode("utf-8")
         offset = source.find(find)
@@ -85,14 +88,18 @@ def prepare_edit(path, find, replacement):
     except OSError:
         raise ActionError("The checkout file is unavailable or its path contains a symlink.") from None
 
+    prepared = ReviewedEdit(path, version(info), sha256(original).digest(), encoded, protected=protected)
+    if not protected:
+        return None, prepared
+
     lines = unified_diff(list(StringIO(source)), list(StringIO(updated)), f"a/{path}", f"b/{path}")
     diff = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines)
-    return {"path": path, "diff": diff}, ReviewedEdit(path, version(info), sha256(original).digest(), encoded)
+    return {"path": path, "diff": diff}, prepared
 
 
 def edit_file(edit):
     try:
-        with EDIT_LOCK, target_parent(edit.path) as (parent, name):
+        with EDIT_LOCK, target_parent(edit.path, protected=edit.protected) as (parent, name):
             original, info = read_target(parent, name)
             if version(info) != edit.version or sha256(original).digest() != edit.digest:
                 raise ActionError(STALE)
@@ -104,7 +111,7 @@ def edit_file(edit):
                     output.flush()
                     os.fchmod(output.fileno(), stat.S_IMODE(info.st_mode))
                     os.fsync(output.fileno())
-                with target_parent(edit.path) as (current_parent, current_name):
+                with target_parent(edit.path, protected=edit.protected) as (current_parent, current_name):
                     current = os.stat(current_name, dir_fd=current_parent, follow_symlinks=False)
                     if (not os.path.samestat(os.fstat(parent), os.fstat(current_parent))
                             or version(current) != edit.version):

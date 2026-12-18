@@ -66,10 +66,6 @@ class Session:
     lock: Lock = field(default_factory=Lock)
     last_used: float = field(default_factory=monotonic)
 
-    @property
-    def tools(self):
-        return TOOLS if self.protected else {name: tool for name, tool in TOOLS.items() if not tool.prepare_review}
-
     def view(self, session_id):
         return deepcopy({"session": session_id, "turns": [turn.view() for turn in self.turns]})
 
@@ -85,13 +81,12 @@ class Session:
         document_paths = [
             path for path in self.workspace.documents if not self.protected or path.startswith("/public/")
         ]
-        tools = self.tools
-        plan = policy_chat.interpret(message, tools, self.model_context[-8:], self.draft, document_paths)
+        plan = policy_chat.interpret(message, TOOLS, self.model_context[-8:], self.draft, document_paths)
         turn = Turn(request_id, message, plan.actions, text=plan.text, question=plan.question)
         for index, action in enumerate(plan.actions):
-            if missing := missing_args(action, tools):
+            if missing := missing_args(action, TOOLS):
                 self.draft = (index, plan.actions)
-                tool = tools[action["tool"]]
+                tool = TOOLS[action["tool"]]
                 name = missing[0].replace("_", " ")
                 turn.text = f"What {name} should I use for the {tool.title.lower()} action?"
                 turn.question = True
@@ -100,7 +95,7 @@ class Session:
             if not plan.question:
                 self.draft = None
             turn.steps = [
-                {"tool": action["tool"], "title": tools[action["tool"]].title if action["tool"] in tools else action["tool"],
+                {"tool": action["tool"], "title": TOOLS[action["tool"]].title if action["tool"] in TOOLS else action["tool"],
                  "status": "waiting", "detail": "Waiting for an earlier action to complete."}
                 for action in turn.actions
             ]
@@ -120,7 +115,7 @@ class Session:
             )
             if failed_prerequisite is not None:
                 prerequisite = f"step {failed_prerequisite + 1}"
-                if tool := self.tools.get(turn.steps[failed_prerequisite]["tool"]):
+                if tool := TOOLS.get(turn.steps[failed_prerequisite]["tool"]):
                     prerequisite += f" ({tool.title})"
                 step.update(status="skipped", detail=f"Skipped because prerequisite {prerequisite} did not succeed.")
             elif all(turn.steps[i]["status"] == "executed" for i in required):
@@ -141,7 +136,7 @@ class Session:
 
     def prepare(self, turn, action, step):
         name = action["tool"]
-        tool = self.tools.get(name)
+        tool = TOOLS.get(name)
         if tool is None:
             self.reject_input(step, "tool-scope", "This operation is outside the tool scope for this chat.")
             return
@@ -164,27 +159,29 @@ class Session:
 
         # Freeze exact, validated arguments before showing the panel or invoking a handler.
         step["args"] = deepcopy(args)
-        if not self.protected:
-            self.execute(step)
+        effect = self.apply_rule(step, check_policy(name, tool, args)) if self.protected else "Allow"
+        if effect == "Block":
             return
 
-        effect = self.apply_rule(step, check_policy(name, tool, args))
-        if effect == "Allow":
-            self.execute(step)
-        elif effect == "Needs approval":
+        preview = prepared = None
+        if tool.prepare_review:
+            try:
+                preview, prepared = tool.prepare_review(**args, protected=self.protected)
+            except ActionError as error:
+                self.reject_input(step, "review-preparation", str(error))
+                return
+            except Exception:
+                self.reject_input(step, "review-preparation", "The workspace tool could not prepare the edit.")
+                return
+
+        if effect == "Needs approval":
             approval_id = uuid4().hex
-            if tool.prepare_review:
-                try:
-                    preview, prepared = tool.prepare_review(**args)
-                except ActionError as error:
-                    self.reject_input(step, "review-preparation", str(error))
-                    return
-                except Exception:
-                    self.reject_input(step, "review-preparation", "The workspace tool could not prepare this action for review.")
-                    return
+            if preview is not None:
                 step["preview"] = preview
                 self.prepared_reviews[approval_id] = prepared
             step.update(status="pending", approvalId=approval_id)
+        else:
+            self.execute(step, prepared)
 
     def reject_input(self, step, code, description):
         step.update(status="blocked", detail=description)
@@ -201,10 +198,10 @@ class Session:
     def execute(self, step, prepared=None):
         workspace = deepcopy(self.workspace)
         try:
-            tool = self.tools[step["tool"]]
+            tool = TOOLS[step["tool"]]
             if tool.prepare_review:
                 if prepared is None:
-                    raise ActionError("The reviewed edit is unavailable. Submit the request again.")
+                    raise ActionError("The prepared edit is unavailable. Submit the request again.")
                 result = tool.run(prepared)
             else:
                 result = tool.run(workspace, **deepcopy(step["args"]))
@@ -243,7 +240,7 @@ class Session:
         raise ValueError("This approval request is unavailable.")
 
     def approve(self, step, prepared):
-        tool = self.tools.get(step["tool"])
+        tool = TOOLS.get(step["tool"])
         if tool is None:
             self.apply_rule(step, rule("tool-scope", "Block", "This operation is no longer available."))
             return

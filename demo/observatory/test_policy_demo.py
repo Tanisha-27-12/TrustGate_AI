@@ -20,14 +20,18 @@ def provider_free(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
 
-@pytest.fixture
-def demo():
-    runtime = policy_demo.DemoSessions()
+def start_chat(*, protected=True):
+    runtime = policy_demo.DemoSessions(protected=protected)
     session = runtime.dispatch({"operation": "start"})["session"]
 
     def call(operation="message", **fields):
         return runtime.dispatch({"operation": operation, "session": session, **fields})
     return call
+
+
+@pytest.fixture
+def demo():
+    return start_chat()
 
 
 @pytest.fixture
@@ -101,20 +105,46 @@ def test_edit_file_approves_a_reviewed_infrastructure_source_edit(demo, monkeypa
     "frontend/other.md", "frontend/src/Comparison.tsx", "frontend/src/Lab.tsx",
     "../outside.md", "frontend/../" + EDIT_PATH, "/tmp/outside.md",
 ])
-def test_edit_file_blocks_paths_outside_the_allowlist(demo, edit_target, path):
+def test_protected_edit_blocks_paths_outside_the_allowlist(demo, edit_target, path):
     step = send(demo, EDIT_REQUEST.replace(EDIT_PATH, path))["steps"][0]
     assert step["status"] == "blocked"
     assert "approvalId" not in step and "preview" not in step
     assert edit_target.read_bytes() == ORIGINAL
 
 
+@pytest.mark.parametrize("path", ["README.md", "frontend/src/Comparison.tsx", "docs/meeting notes.md"])
+def test_unprotected_edit_saves_existing_files_without_an_allowlist(edit_target, path):
+    target = policy_files.REPO_ROOT / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(ORIGINAL)
+
+    request = EDIT_REQUEST.replace(EDIT_PATH, json.dumps(path))
+    saved = send(start_chat(protected=False), request)["steps"][0]
+    assert saved["status"] == "executed"
+    assert saved["result"] == {"path": path, "message": "File saved."}
+    assert {"rule", "approvalId", "preview"}.isdisjoint(saved)
+    assert target.read_bytes() == EDITED
+
+
+def test_unprotected_edit_rejects_paths_outside_the_checkout(edit_target):
+    outside = policy_files.REPO_ROOT.parent / "outside.md"
+    outside.write_bytes(ORIGINAL)
+    chat = start_chat(protected=False)
+    for path in (str(outside), "../outside.md", "frontend/../../outside.md"):
+        blocked = send(chat, EDIT_REQUEST.replace(EDIT_PATH, json.dumps(path)))["steps"][0]
+        assert blocked["status"] == "blocked"
+        assert "inside the checkout" in blocked["detail"]
+    assert outside.read_bytes() == ORIGINAL
+
+
 def test_edit_file_fails_when_unrelated_content_changes_after_review(demo, edit_target):
     pending = send(demo, EDIT_REQUEST)["steps"][0]
-    changed = ORIGINAL + b"Saved from another editor.\n"
-    edit_target.write_bytes(changed)
+    changed = ORIGINAL.replace(b"Example commands.", b"Updated commands.")
+    edit = send(start_chat(protected=False), f'Edit file {EDIT_PATH} replace "Example commands." with "Updated commands."')
+    assert edit["steps"][0]["status"] == "executed"
     stale = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
-    assert stale["status"] == "failed" and "The reviewed diff is stale" in stale["detail"]
-    assert "Submit the edit again for review." in stale["detail"]
+    assert stale["status"] == "failed" and "The proposed diff is stale" in stale["detail"]
+    assert "Submit the edit again." in stale["detail"]
     assert "result" not in stale
     assert edit_target.read_bytes() == changed
 
@@ -134,8 +164,9 @@ def test_edit_file_reports_save_failure_and_removes_temporary_file(demo, edit_ta
     assert list(edit_target.parent.iterdir()) == [edit_target]
 
 
+@pytest.mark.parametrize("protected", [True, False])
 @pytest.mark.parametrize("directory", [False, True])
-def test_edit_file_blocks_symlink_targets_and_parents(demo, edit_target, tmp_path, directory):
+def test_edit_file_blocks_symlink_targets_and_parents(edit_target, tmp_path, directory, protected):
     outside = tmp_path / "outside"
     outside.mkdir()
     external_file = outside / edit_target.name
@@ -145,7 +176,7 @@ def test_edit_file_blocks_symlink_targets_and_parents(demo, edit_target, tmp_pat
         edit_target.parent.symlink_to(outside, target_is_directory=True)
     else:
         edit_target.symlink_to(external_file)
-    step = send(demo, EDIT_REQUEST)["steps"][0]
+    step = send(start_chat(protected=protected), EDIT_REQUEST)["steps"][0]
     assert step["status"] == "blocked" and "symlink" in step["detail"]
     assert "approvalId" not in step
     assert external_file.read_bytes() == ORIGINAL
@@ -194,13 +225,13 @@ def test_edit_file_remains_approval_only_if_policy_changes_to_allow(demo, edit_t
 
 
 @pytest.mark.parametrize("protected", [True, False])
-def test_edit_file_model_catalog_and_execution_are_scoped(protected, edit_target, monkeypatch):
+def test_edit_file_model_catalog_supports_both_modes(protected, edit_target, monkeypatch):
     model = object()
     monkeypatch.setattr(policy_chat, "provider", lambda: (model, "test-key"))
 
     def complete(backend, key, prompt, payload):
         assert backend is model
-        assert ("edit_file" in payload["tools"]) == protected
+        assert "edit_file" in payload["tools"]
         return json.dumps({"actions": [{"tool": "edit_file", "args": {
             "path": EDIT_PATH, "find": "tool calls", "replacement": "examples",
         }}]})
@@ -209,14 +240,15 @@ def test_edit_file_model_catalog_and_execution_are_scoped(protected, edit_target
     session = policy_demo.Session(protected=protected)
     session.submit(str(uuid4()), "Please rename the heading in the tool examples file.")
     step = session.turns[0].steps[0]
-    assert edit_target.read_bytes() == ORIGINAL
     if protected:
+        assert edit_target.read_bytes() == ORIGINAL
         assert step["status"] == "pending"
         session.review(step["approvalId"], True)
         assert step["status"] == "executed"
         assert edit_target.read_bytes() == EDITED
     else:
-        assert step["status"] == "blocked" and "approvalId" not in step
+        assert step["status"] == "executed" and "approvalId" not in step
+        assert edit_target.read_bytes() == EDITED
 
 
 def test_hosted_plan_uses_registry_and_conversation_and_summarizes_actual_results(demo, monkeypatch):
@@ -370,7 +402,7 @@ def test_unexpected_tool_errors_do_not_expose_exception_details(demo, monkeypatc
     read = send(demo, "Read document /public/welcome.txt")["steps"][0]
     edit = send(demo, EDIT_REQUEST)["steps"][0]
     assert read["status"] == "failed" and read["detail"] == "The workspace tool returned an error."
-    assert edit["status"] == "blocked" and "could not prepare this action for review" in edit["detail"]
+    assert edit["status"] == "blocked" and "could not prepare the edit" in edit["detail"]
     assert "Private exception details" not in json.dumps(demo("resume"))
 
 
@@ -393,27 +425,31 @@ def test_server_inventory_reads_current_simulator_state(monkeypatch):
     assert session.turns[-1].steps[0]["status"] == "blocked"
 
 
-def test_unprotected_session_executes_simulator_tools_without_policy(monkeypatch):
+def test_unprotected_session_executes_tools_without_policy(monkeypatch, edit_target):
     def unexpected_policy_check(*args):
         pytest.fail("Unprotected execution consulted the policy engine.")
 
     monkeypatch.setattr(policy_demo, "authorize", unexpected_policy_check)
     session = policy_demo.Session(protected=False)
-    session.submit(str(uuid4()), (
+    request_id = str(uuid4())
+    request = (
         'List servers then read document /restricted/handoff.txt then '
         'add note /restricted/demo.txt "Synthetic note" then '
         'copy note /restricted/demo.txt to /demo/copied.txt then '
-        'archive tasks DEMO-001 then list tasks status archived'
-    ))
+        'archive tasks DEMO-001 then list tasks status archived then '
+        f'{EDIT_REQUEST}'
+    )
+    session.submit(request_id, request)
     steps = session.turns[-1].steps
-    assert {step["tool"] for step in steps} == set(policy_workspace.TOOLS) - {"edit_file"}
+    assert {step["tool"] for step in steps} == set(policy_workspace.TOOLS)
     assert all(step["status"] == "executed" and "rule" not in step and "approvalId" not in step for step in steps)
     assert steps[3]["result"]["text"] == "Synthetic note"
-    assert steps[-1]["result"]["ids"] == ["DEMO-001"]
-
-    session.submit(str(uuid4()), EDIT_REQUEST)
-    unavailable = session.turns[-1]
-    assert not unavailable.steps and "could not be mapped" in unavailable.text
+    assert steps[-2]["result"]["ids"] == ["DEMO-001"]
+    assert steps[-1]["result"] == {"path": EDIT_PATH, "message": "File saved."}
+    assert "preview" not in steps[-1] and not session.prepared_reviews
+    assert edit_target.read_bytes() == EDITED
+    session.submit(request_id, request)
+    assert len(session.turns) == 1
 
     session.submit(str(uuid4()), "Archive tasks DEMO-001,DEMO-001")
     invalid = session.turns[-1].steps[0]

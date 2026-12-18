@@ -226,6 +226,11 @@ test('unprotected execution skips checks and approvals in its own simulator sess
   await expect(archive).toContainText('IDs (0)')
   await expect(archive).not.toContainText('Pending approval')
 
+  const edit = await send(page, 'Edit file ../outside.md replace "old" with "new"')
+  const editAction = edit.getByRole('region', { name: 'Edit file' })
+  await expect(editAction).toContainText('Use a file path relative to and inside the checkout.')
+  await expect(editAction).toContainText('Not executed')
+
   await page.getByRole('link', { name: 'Approval Centre', exact: true }).click()
   const queue = page.getByRole('region', { name: 'Task Execution requests' })
   await expect(queue.getByRole('article')).toHaveCount(1)

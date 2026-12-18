@@ -114,8 +114,8 @@ TOOLS = {
                            "workspace": WORKSPACE_ARG}, archive_tasks),
     "edit_file": Tool(
         "Edit file",
-        "Replace one exact occurrence of find with replacement in a repository-relative file. "
-        "Preserve both text values verbatim. This operation requires human review of the diff.",
+        "Replace one exact occurrence of find with replacement in an existing repository-relative file. "
+        "Preserve both text values verbatim.",
         {"path": {"type": "string", "maxLength": 160},
          "find": {"type": "string", "minLength": 1, "maxLength": 4000},
          "replacement": {"type": "string", "minLength": 0, "maxLength": 4000}},

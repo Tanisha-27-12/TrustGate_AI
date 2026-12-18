@@ -150,7 +150,7 @@ export function PolicyDemo({ chat, unprotected }: { chat: PolicyChat; unprotecte
       <div className="pd-intro">
         <h1>{title}</h1>
         <p>{unprotected
-          ? 'Run tasks in a separate simulator workspace without policy checks or approvals.'
+          ? 'Run tasks in a separate simulator workspace without policy checks or approvals. Edits to checkout files are saved immediately.'
           : 'Run workspace tools and review proposed checkout file edits in Approval Centre.'}</p>
       </div>
       <section className="panel pd-panel" aria-labelledby="pd-chat-title">
