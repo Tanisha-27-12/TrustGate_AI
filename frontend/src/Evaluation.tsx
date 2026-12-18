@@ -94,11 +94,12 @@ export function Evaluation({
                 {data.admitted} / {data.report.scheduled} admitted
               </Pill>
             </div>
-            <p>
-              {name === 'scripted'
-                ? 'These results represent fixed tool proposals against the runtime. They do not estimate live LLM prompt injection success.'
-                : 'Offline provider fixtures exercised the hosted adapters. Billing and provider responses were mocked.'}
-            </p>
+            {name === 'hosted' && (
+              <p>
+                Offline provider fixtures exercised the hosted adapters. Billing
+                and provider responses were mocked.
+              </p>
+            )}
             <div className="chart">
               <ResponsiveContainer width="100%" height={185}>
                 <BarChart
