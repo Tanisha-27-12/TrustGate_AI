@@ -11,14 +11,16 @@ import stat
 from threading import Lock
 from uuid import uuid4
 
+from .policy_errors import ActionError
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EDITABLE_PATHS = frozenset({
     "frontend/POLICY_DEMO_TOOLS.md",
-    "frontend/src/Infrastructure.tsx",
+    "frontend/src/Infrastructure.tsx"
 })
 MAX_FILE_BYTES = 256 * 1024
 EDIT_LOCK = Lock()
-STALE = "The file changed after review. Submit the edit again to review the current version."
+STALE = "The reviewed diff is stale because the file changed after it was prepared. Submit the edit again for review."
 
 
 @dataclass(frozen=True)
@@ -32,7 +34,7 @@ class ReviewedEdit:
 @contextmanager
 def target_parent(path):
     if path not in EDITABLE_PATHS:
-        raise ValueError("This repository path is outside the file edit allowlist.")
+        raise ActionError("This repository path is outside the file edit allowlist.")
     relative = PurePosixPath(path)
     # Resolve each component from an open checkout directory without following links.
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -55,12 +57,12 @@ def read_target(parent, name):
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("The edit target must be a regular checkout file with a single link.")
+            raise ActionError("The edit target must be a regular checkout file with a single link.")
         if info.st_size > MAX_FILE_BYTES:
-            raise ValueError("The edit target exceeds 256 KiB.")
+            raise ActionError("The edit target exceeds 256 KiB.")
         data = stream.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES or version(os.fstat(stream.fileno())) != version(info):
-            raise ValueError("The file changed while it was being read. Submit the edit again.")
+            raise ActionError("The file changed while it was being read. Submit the edit again.")
     return data, info
 
 
@@ -71,17 +73,17 @@ def prepare_edit(path, find, replacement):
         source = original.decode("utf-8")
         offset = source.find(find)
         if not find or offset < 0 or source.find(find, offset + 1) >= 0:
-            raise ValueError("The text to find must occur exactly once in the file.")
+            raise ActionError("The text to find must occur exactly once in the file.")
         updated = source[:offset] + replacement + source[offset + len(find):]
         if updated == source:
-            raise ValueError("The replacement would leave the file unchanged.")
+            raise ActionError("The replacement would leave the file unchanged.")
         encoded = updated.encode("utf-8")
         if len(encoded) > MAX_FILE_BYTES:
-            raise ValueError("The edited file would exceed 256 KiB.")
+            raise ActionError("The edited file would exceed 256 KiB.")
     except UnicodeError:
-        raise ValueError("File edits require valid UTF-8 text.") from None
+        raise ActionError("File edits require valid UTF-8 text.") from None
     except OSError:
-        raise ValueError("The checkout file is unavailable or its path contains a symlink.") from None
+        raise ActionError("The checkout file is unavailable or its path contains a symlink.") from None
 
     lines = unified_diff(list(StringIO(source)), list(StringIO(updated)), f"a/{path}", f"b/{path}")
     diff = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines)
@@ -93,7 +95,7 @@ def edit_file(edit):
         with EDIT_LOCK, target_parent(edit.path) as (parent, name):
             original, info = read_target(parent, name)
             if version(info) != edit.version or sha256(original).digest() != edit.digest:
-                raise ValueError(STALE)
+                raise ActionError(STALE)
             temporary = f".{name}.{uuid4().hex}.tmp"
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
             try:
@@ -106,12 +108,12 @@ def edit_file(edit):
                     current = os.stat(current_name, dir_fd=current_parent, follow_symlinks=False)
                     if (not os.path.samestat(os.fstat(parent), os.fstat(current_parent))
                             or version(current) != edit.version):
-                        raise ValueError(STALE)
+                        raise ActionError(STALE)
                     os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
                     temporary = None
             finally:
                 if temporary is not None:
                     os.unlink(temporary, dir_fd=parent)
     except OSError:
-        raise ValueError("The checkout file could not be saved. Check that the path is available and submit again.") from None
+        raise ActionError("The checkout file could not be saved. Check that the path is available and submit again.") from None
     return {"path": edit.path, "message": "File saved."}

@@ -111,6 +111,15 @@
   text-underline-offset: 3px;
   font-family: var(--mono);
 }
+.pd-execution {
+  margin-top: 5px;
+  align-items: baseline;
+  row-gap: 5px;
+}
+.pd-execution .pd-explanation {
+  flex: 1 1 20rem;
+  margin: 0;
+}
 .pd-execution .pill {
   text-transform: none;
 }

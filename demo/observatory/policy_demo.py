@@ -9,6 +9,7 @@ from time import monotonic
 from uuid import uuid4
 
 from . import policy_chat
+from .policy_errors import ActionError
 from .policy_workspace import TOOLS, Workspace, authorize, rule, validate_args
 
 MAX_TURNS = 50
@@ -50,7 +51,7 @@ def missing_args(action, tools):
 def check_policy(name, tool, args):
     decision = authorize(name, args)
     if tool.prepare_review and decision["effect"] == "Allow":
-        return rule("review-required", "Block", "This tool requires an explicit approval rule.")
+        return rule("review-required", "Block", "The active policy must explicitly require human approval for this tool.")
     return decision
 
 
@@ -114,8 +115,14 @@ class Session:
             if step["status"] != "waiting":
                 continue
             required = sorted(dependencies(action))
-            if any(turn.steps[i]["status"] not in OPEN | {"executed"} for i in required):
-                step.update(status="skipped", detail="An action required by this step did not succeed.")
+            failed_prerequisite = next(
+                (i for i in required if turn.steps[i]["status"] not in OPEN | {"executed"}), None
+            )
+            if failed_prerequisite is not None:
+                prerequisite = f"step {failed_prerequisite + 1}"
+                if tool := self.tools.get(turn.steps[failed_prerequisite]["tool"]):
+                    prerequisite += f" ({tool.title})"
+                step.update(status="skipped", detail=f"Skipped because prerequisite {prerequisite} did not succeed.")
             elif all(turn.steps[i]["status"] == "executed" for i in required):
                 self.prepare(turn, action, step)
         facts = []
@@ -136,7 +143,7 @@ class Session:
         name = action["tool"]
         tool = self.tools.get(name)
         if tool is None:
-            self.reject_input(step, "tool-scope", "This operation is unavailable in this chat.")
+            self.reject_input(step, "tool-scope", "This operation is outside the tool scope for this chat.")
             return
         args = tool.defaults() | action["args"]
         try:
@@ -146,12 +153,12 @@ class Session:
                 if "selection" in tool.args.get(key, {}) and args[key] == tool.args[key]["selection"]:
                     args[key] = self.workspace.completed_ids()
                     if not args[key]:
-                        raise ValueError("There are no active completed tasks to select.")
+                        raise ActionError("There are no active completed tasks to select.")
             validate_args(tool, args)
         except KeyError:
             self.reject_input(step, "argument-validation", "An earlier result did not provide the required value.")
             return
-        except ValueError as error:
+        except ActionError as error:
             self.reject_input(step, "argument-validation", str(error))
             return
 
@@ -169,8 +176,11 @@ class Session:
             if tool.prepare_review:
                 try:
                     preview, prepared = tool.prepare_review(**args)
-                except ValueError as error:
+                except ActionError as error:
                     self.reject_input(step, "review-preparation", str(error))
+                    return
+                except Exception:
+                    self.reject_input(step, "review-preparation", "The workspace tool could not prepare this action for review.")
                     return
                 step["preview"] = preview
                 self.prepared_reviews[approval_id] = prepared
@@ -194,11 +204,11 @@ class Session:
             tool = self.tools[step["tool"]]
             if tool.prepare_review:
                 if prepared is None:
-                    raise ValueError("The reviewed edit is unavailable. Submit the request again.")
+                    raise ActionError("The reviewed edit is unavailable. Submit the request again.")
                 result = tool.run(prepared)
             else:
                 result = tool.run(workspace, **deepcopy(step["args"]))
-        except ValueError as error:
+        except ActionError as error:
             step.update(status="failed", detail=str(error))
             return
         except Exception:
@@ -227,7 +237,7 @@ class Session:
                     if approved:
                         self.approve(step, prepared)
                     else:
-                        step.update(status="rejected", detail="The reviewer rejected this action.")
+                        step.update(status="rejected", detail="Execution was cancelled at review.")
                     self.advance(turn)
                     return
         raise ValueError("This approval request is unavailable.")
@@ -239,7 +249,7 @@ class Session:
             return
         try:
             validate_args(tool, step["args"])
-        except ValueError as error:
+        except ActionError as error:
             self.apply_rule(step, rule("argument-validation", "Block", str(error)))
             return
         approved_rule_id = step["rule"]["id"]

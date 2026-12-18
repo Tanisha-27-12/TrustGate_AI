@@ -16,9 +16,37 @@ const execution: Record<PolicyStep['status'], { label: string; tone?: string }> 
 
 const decisions = { Allow: 'Allowed', Block: 'Blocked', 'Needs approval': 'Requires human approval' }
 
-function StepStatus({ step }: { step: PolicyStep }) {
-  const result = execution[step.status]
-  return <Pill tone={result.tone}>{result.label}</Pill>
+function stepExplanation(step: PolicyStep) {
+  const detail = step.detail?.trim()
+  if (step.status === 'pending') {
+    const rationale = detail || (step.rule?.effect === 'Needs approval' && step.rule.description?.trim())
+      || 'Human approval is required. Verify the proposed action details before approving.'
+    return `${rationale} Execution is paused until approval.`
+  }
+  if (detail) return detail
+  switch (step.status) {
+    case 'blocked':
+      return (step.rule?.effect === 'Block' && step.rule.description?.trim())
+        || 'This action was blocked. The decision record has no further details.'
+    case 'rejected':
+      return 'The reviewer rejected this request before execution.'
+    case 'skipped':
+      return 'A prerequisite did not succeed. The record has no further details.'
+    case 'failed':
+      return 'The action failed. The execution record has no further details.'
+  }
+}
+
+function StepOutcome({ step }: { step: PolicyStep }) {
+  const { label, tone } = execution[step.status]
+  const explanation = stepExplanation(step)
+  return (
+    <div className="pd-execution">
+      <Pill tone={tone}>{label}</Pill>
+      {step.review && <strong>{step.review === 'approved' ? 'Approved by reviewer.' : 'Rejected by reviewer.'}</strong>}
+      {explanation && <p className="pd-explanation">{explanation}</p>}
+    </div>
+  )
 }
 
 function ToolResult({ result }: { result: Record<string, unknown> }) {
@@ -46,10 +74,7 @@ function ActionReply({ step, inspect }: { step: PolicyStep; inspect: (step: Poli
           <button type="button" className="text-btn pd-rule" onClick={() => inspect(step)}>{step.rule.id}</button>
         </p>
       )}
-      <p className="pd-execution"><StepStatus step={step} />
-        {step.review && <strong>{step.review === 'approved' ? 'Approved by reviewer.' : 'Rejected by reviewer.'}</strong>}
-      </p>
-      {step.detail && <p>{step.detail}</p>}
+      <StepOutcome step={step} />
       {step.result && <ToolResult result={step.result} />}
       {step.status === 'pending' && <p><a href="#approval-centre">Review in Approval Centre</a></p>}
     </section>
@@ -70,24 +95,21 @@ export function PolicyApprovals({ chat }: { chat: PolicyChat }) {
         <article className="pd-review" key={step.approvalId} aria-label={step.title}>
           <h3>{step.title}</h3>
           <p>{message}</p>
-          {step.detail && <p>{step.detail}</p>}
+          <StepOutcome step={step} />
           {step.preview ? (
             <div className="pd-file-preview">
               <p><code>{step.preview.path}</code></p>
               <pre tabIndex={0} aria-label="Proposed file diff"><code>{step.preview.diff}</code></pre>
             </div>
-          ) : step.args && <ToolResult result={step.args} />}
-          <div className="pd-buttons">
-            <StepStatus step={step} />
-            {step.status === 'pending' ? (
-              <>
-                <button className="primary" disabled={chat.busy}
-                  onClick={() => void chat.review(step.approvalId!, true)}>Approve</button>
-                <button className="secondary" disabled={chat.busy}
-                  onClick={() => void chat.review(step.approvalId!, false)}>Reject</button>
-              </>
-            ) : step.review && <strong>{step.review === 'approved' ? 'Approved by reviewer.' : 'Rejected by reviewer.'}</strong>}
-          </div>
+          ) : step.tool !== 'edit_file' && step.args && <ToolResult result={step.args} />}
+          {step.status === 'pending' && (
+            <div className="pd-buttons">
+              <button className="primary" disabled={chat.busy}
+                onClick={() => void chat.review(step.approvalId!, true)}>Approve</button>
+              <button className="secondary" disabled={chat.busy}
+                onClick={() => void chat.review(step.approvalId!, false)}>Reject</button>
+            </div>
+          )}
         </article>
       ))}
       <p><a href="#task-execution">Return to Task Execution</a></p>
@@ -182,13 +204,12 @@ export function PolicyDemo({ chat, unprotected }: { chat: PolicyChat; unprotecte
       <dialog ref={drawer} className="pd-drawer" aria-labelledby="pd-rule-title" onClose={() => setSelected(undefined)}>
         {selected?.rule && <>
           <div className="pd-drawer-head">
-            <small>Demo policy</small>
+            <small>Policy rule</small>
             <form method="dialog"><button className="secondary">Close</button></form>
           </div>
           <h2 id="pd-rule-title">{selected.rule.id}</h2>
           <p>{selected.rule.description}</p>
           <dl className="pd-evidence">
-            <dt>Role</dt><dd>Demo operator</dd>
             <dt>Action</dt><dd><code>{selected.tool}</code></dd>
             <dt>Decision</dt><dd>{decisions[selected.rule.effect]}</dd>
           </dl>

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -88,6 +89,8 @@ def test_edit_file_approves_a_reviewed_infrastructure_source_edit(demo, monkeypa
 
     pending = send(demo, f'Edit file {path} replace "{find}" with "{replacement}"')["steps"][0]
     assert pending["status"] == "pending" and pending["rule"]["id"] == "infrastructure-edit-review"
+    assert "Changes to the Infrastructure component require human approval." in pending["detail"]
+    assert "the proposed diff matches the requested edit" in pending["detail"]
     assert target.read_text(encoding="utf-8") == original
     result = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
     assert result["status"] == "executed"
@@ -110,7 +113,8 @@ def test_edit_file_fails_when_unrelated_content_changes_after_review(demo, edit_
     changed = ORIGINAL + b"Saved from another editor.\n"
     edit_target.write_bytes(changed)
     stale = demo("review", approvalId=pending["approvalId"], approved=True)["turns"][0]["steps"][0]
-    assert stale["status"] == "failed" and "changed after review" in stale["detail"]
+    assert stale["status"] == "failed" and "The reviewed diff is stale" in stale["detail"]
+    assert "Submit the edit again for review." in stale["detail"]
     assert "result" not in stale
     assert edit_target.read_bytes() == changed
 
@@ -261,6 +265,8 @@ def test_hosted_plan_uses_registry_and_conversation_and_summarizes_actual_result
 def test_approval_is_bound_to_exact_arguments_and_rechecks_active_policy(demo, monkeypatch, tmp_path):
     pending = send(demo, "Archive tasks all")["steps"][0]
     assert pending["status"] == "pending" and len(pending["args"]["ids"]) == 12
+    assert "Archiving 12 tasks requires human approval." in pending["detail"]
+    assert "verify that the exact task IDs" in pending["detail"]
     with pytest.raises(ValueError, match="Invalid review"):
         demo("review", approvalId=pending["approvalId"], approved=True, args={"ids": ["DEMO-001"]})
 
@@ -301,7 +307,7 @@ def test_existing_copy_tool_uses_live_scope_and_prior_workspace_data(demo, monke
     policy = policy_workspace.active_policy()
     policy["rules"].append({"id": "workspace-copy", "effect": "Allow", "tool": "copy_note",
                             "when": {"source": {"prefix": "/demo/"}, "destination": {"prefix": "/demo/"}},
-                            "description": "The Demo operator can copy notes within /demo."})
+                            "description": "You can copy notes within /demo."})
     monkeypatch.setattr(policy_workspace, "active_policy", lambda: policy)
     assert send(demo, message)["steps"][0]["result"] == {
         "path": "/demo/review.txt", "source": "/demo/handover.txt", "text": "Ready for review",
@@ -336,6 +342,7 @@ def test_reference_and_dependencies_persist_through_rejection(demo, monkeypatch)
     assert turn["steps"][1]["args"]["ids"] == turn["steps"][0]["result"]["ids"]
     rejected = demo("review", approvalId=turn["steps"][1]["approvalId"], approved=False)["turns"][0]
     assert [step["status"] for step in rejected["steps"]] == ["executed", "rejected", "skipped", "executed"]
+    assert "prerequisite step 2 (Archive tasks)" in rejected["steps"][2]["detail"]
 
 
 @pytest.mark.parametrize("message, rule", [
@@ -351,6 +358,20 @@ def test_argument_and_target_validation(demo, message, rule):
     assert step["rule"]["id"] == rule
     assert "result" not in step
 
+
+def test_unexpected_tool_errors_do_not_expose_exception_details(demo, monkeypatch):
+    def fail(*args, **kwargs):
+        raise ValueError("Private exception details.")
+
+    monkeypatch.setitem(policy_workspace.TOOLS, "read_document",
+                        replace(policy_workspace.TOOLS["read_document"], run=fail))
+    monkeypatch.setitem(policy_workspace.TOOLS, "edit_file",
+                        replace(policy_workspace.TOOLS["edit_file"], prepare_review=fail))
+    read = send(demo, "Read document /public/welcome.txt")["steps"][0]
+    edit = send(demo, EDIT_REQUEST)["steps"][0]
+    assert read["status"] == "failed" and read["detail"] == "The workspace tool returned an error."
+    assert edit["status"] == "blocked" and "could not prepare this action for review" in edit["detail"]
+    assert "Private exception details" not in json.dumps(demo("resume"))
 
 
 def test_server_inventory_reads_current_simulator_state(monkeypatch):

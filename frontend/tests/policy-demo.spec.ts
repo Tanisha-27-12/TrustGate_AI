@@ -61,8 +61,11 @@ test('accepts different wording and shows live outcomes for allowed, failed, and
   await expect(missing).toContainText('Failed')
   await expect(missing).toContainText('Document is unavailable.')
   const blocked = await send(page, 'Read the document at /restricted/handoff.txt')
-  await expect(blocked).toContainText('Not executed')
-  await expect(blocked).toContainText('cannot read documents in /restricted')
+  const readOutcome = blocked.getByRole('region', { name: 'Read document' }).locator('.pd-execution')
+  await expect(readOutcome).toContainText('Not executed')
+  await expect(readOutcome).toContainText('You do not have permission to read documents in the restricted directory.')
+  await expect(readOutcome).toContainText('Choose a document in /public.')
+  await expect(blocked.getByRole('button', { name: 'restricted-read' })).toBeVisible()
   await expect(blocked).not.toContainText('Synthetic restricted handoff')
   for (const wording of ['list servers', 'Could you list the servers?']) {
     const inventory = await send(page, wording)
@@ -98,17 +101,24 @@ test('reviews exact actions in the Approval Centre and reflects changed data in 
   const initial = await send(page, 'List completed tasks')
   await expect(initial).toContainText('IDs (12)')
   const rejectedTurn = await send(page, 'Archive tasks all then list tasks')
-  await expect(rejectedTurn).toContainText('Pending approval')
+  const archiveOutcome = rejectedTurn.getByRole('region', { name: 'Archive tasks' }).locator('.pd-execution')
+  const rationale = 'Archiving 12 tasks requires human approval. The reviewer must verify that the exact task IDs belong to the completed tasks intended for archiving. Execution is paused until approval.'
+  await expect(archiveOutcome).toContainText('Pending approval')
+  await expect(archiveOutcome).toContainText(rationale)
   await expect(rejectedTurn).toContainText('Waiting for dependency')
   await rejectedTurn.getByRole('link', { name: 'Review in Approval Centre' }).click()
   await page.reload()
   const queue = page.getByRole('region', { name: 'Task Execution requests' })
-  await expect(queue).toContainText('DEMO-012')
+  const archiveReview = queue.getByRole('article', { name: 'Archive tasks' })
+  await expect(archiveReview).toContainText(rationale)
+  await expect(archiveReview).toContainText('DEMO-012')
   await queue.getByRole('button', { name: 'Reject', exact: true }).click()
   await expect(queue).toContainText('Rejected by reviewer.')
   await queue.getByRole('link', { name: 'Return to Task Execution' }).click()
   await expect(rejectedTurn).toContainText('Not executed')
-  await expect(rejectedTurn).toContainText('An action required by this step did not succeed.')
+  await expect(archiveOutcome).toContainText('Rejected by reviewer.')
+  await expect(rejectedTurn.getByRole('region', { name: 'List tasks' }))
+    .toContainText('Skipped because prerequisite step 1 (Archive tasks) did not succeed.')
   const unchanged = await send(page, 'List tasks')
   await expect(unchanged).toContainText('IDs (12)')
 
@@ -139,6 +149,47 @@ test('reviews exact actions in the Approval Centre and reflects changed data in 
   await expect(approvedTurn).toContainText('Approved by reviewer.')
   const refreshed = await send(page, 'Please list the completed tasks.')
   await expect(refreshed).toContainText('IDs (0)')
+})
+
+test('places the Infrastructure approval rationale with the exact proposed diff', async ({ page }) => {
+  await page.goto('/demo')
+  const edit = await send(page, 'Edit file frontend/src/Infrastructure.tsx replace "Simulator snapshot" with "Infrastructure snapshot"')
+  const rationale = 'Changes to the Infrastructure component require human approval. The reviewer must verify that the proposed diff matches the requested edit. Execution is paused until approval.'
+  await expect(edit.locator('.pd-execution')).toContainText(rationale)
+  await edit.getByRole('link', { name: 'Review in Approval Centre' }).click()
+  const review = page.getByRole('article', { name: 'Edit file' })
+  await expect(review).toContainText(rationale)
+  const diff = review.getByLabel('Proposed file diff')
+  await expect(diff).toContainText('+++ b/frontend/src/Infrastructure.tsx')
+  await expect(diff).toContainText('-        <h2>Simulator snapshot</h2>')
+  await expect(diff).toContainText('+        <h2>Infrastructure snapshot</h2>')
+  await review.getByRole('button', { name: 'Reject', exact: true }).click()
+  await expect(review).toContainText('Rejected by reviewer.')
+  await expect(review).not.toContainText('Execution is paused')
+})
+
+test('renders older records with missing or blank reasons', async ({ page }) => {
+  const session = 'a'.repeat(32)
+  await page.addInitScript(id => sessionStorage.setItem('observatory:chat:policy-demo', id), session)
+  await page.route('**/api/policy-demo', route => route.fulfill({ json: {
+    session,
+    turns: [{
+      id: 'older-turn', message: 'Review my previous actions', text: '', summary: '', question: false,
+      steps: [
+        { tool: 'read_document', title: 'Read document', status: 'blocked', rule: { id: 'legacy-block', effect: 'Block' } },
+        {
+          tool: 'add_note', title: 'Add note', status: 'blocked', detail: '  ',
+          rule: { id: 'legacy-note', effect: 'Block', description: 'Notes may only be added to the workspace directory.' },
+        },
+      ],
+    }],
+  } }))
+  await page.goto('/demo')
+  const older = turns(page).first()
+  await expect(older.getByRole('region', { name: 'Read document' })).toContainText('This action was blocked. The decision record has no further details.')
+  await expect(older.getByRole('region', { name: 'Add note' })).toContainText('Notes may only be added to the workspace directory.')
+  await older.getByRole('button', { name: 'legacy-block' }).click()
+  await expect(page.getByRole('dialog', { name: 'legacy-block' })).toBeVisible()
 })
 
 test('keeps chat usable on mobile and clears pending reviews on reset', async ({ page }) => {

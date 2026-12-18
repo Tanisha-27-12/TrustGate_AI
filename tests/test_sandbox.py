@@ -208,13 +208,25 @@ def test_docker_backend_blocks_network(monkeypatch):
         else:
             pytest.fail("Docker test listener did not start")
         endpoint = (host, int(port))
+        print(f"\nContainer A is listening at {host}:{port} on network {network}.")
+
         # Use the same image, runner and destination, with only the network changed.
         command = isolated._command()
-        command[command.index("--network") + 1] = network
+        network_index = command.index("--network") + 1
+        sandbox_network = command[network_index]
+        command[network_index] = network
+
+        print(f"Attempt 1: container B tries {host}:{port} on the shared network.")
         with monkeypatch.context() as patch:
             patch.setattr(isolated, "_command", lambda: command)
-            assert isolated.selftest("network_raw", endpoint)["result"] == "connected"
-        assert isolated.selftest("network_raw", endpoint)["result"].startswith("blocked")
+            shared_network_result = isolated.selftest("network_raw", endpoint)["result"]
+        print(f"  Connection result: {shared_network_result}")
+        assert shared_network_result == "connected"
+
+        print(f"Attempt 2: container B tries {host}:{port} with --network {sandbox_network}.")
+        isolated_result = isolated.selftest("network_raw", endpoint)["result"]
+        print(f"  Connection result: {isolated_result}")
+        assert isolated_result.startswith("blocked")
     finally:
         if listener is not None:
             docker("rm", "-f", listener, check=False)

@@ -9,6 +9,7 @@ from typing import Callable
 from sim.simulator import apply_tool, default_state
 from ztr.schemas import load_tool_registry
 
+from .policy_errors import ActionError
 from .policy_files import edit_file, prepare_edit
 
 POLICY_PATH = Path(__file__).resolve().parents[2] / "config/policy_demo.json"
@@ -42,39 +43,39 @@ def list_servers(state):
 
 def read_document(state, path):
     if path not in state.documents:
-        raise ValueError("Document is unavailable.")
+        raise ActionError("Document is unavailable.")
     return {"path": path, "text": state.documents[path]}
 
 
 def add_note(state, path, text):
     if path.rsplit("/", 1)[0] not in state.folders:
-        raise ValueError("The target folder is unavailable.")
+        raise ActionError("The target folder is unavailable.")
     if path in state.notes or path in state.documents:
-        raise ValueError("A record already exists at that path.")
+        raise ActionError("A record already exists at that path.")
     state.notes[path] = text
     return {"path": path, "text": text}
 
 
 def copy_note(state, source, destination):
     if source not in state.notes:
-        raise ValueError("Source note is unavailable.")
+        raise ActionError("Source note is unavailable.")
     return add_note(state, destination, state.notes[source]) | {"source": source}
 
 
 def list_tasks(state, workspace, status):
     if workspace != WORKSPACE:
-        raise ValueError("The task workspace does not exist.")
+        raise ActionError("The task workspace does not exist.")
     if status not in ("completed", "archived"):
-        raise ValueError("Available task statuses are completed and archived.")
+        raise ActionError("Available task statuses are completed and archived.")
     ids = [task_id for task_id, task in state.tasks.items() if task["archived"] == (status == "archived")]
     return {"workspace": workspace, "status": status, "ids": ids}
 
 
 def archive_tasks(state, workspace, ids):
     if workspace != WORKSPACE:
-        raise ValueError("The task workspace does not exist.")
+        raise ActionError("The task workspace does not exist.")
     if not set(ids).issubset(state.completed_ids()):
-        raise ValueError("One or more requested tasks are no longer active.")
+        raise ActionError("One or more requested tasks are no longer active.")
     for task_id in ids:
         state.tasks[task_id]["archived"] = True
     return {"workspace": workspace, "archived": ids, "remaining": len(state.completed_ids())}
@@ -125,7 +126,7 @@ TOOLS = {
 
 def validate_args(tool, args):
     if args.keys() != tool.args.keys():
-        raise ValueError("The action has missing or unexpected arguments.")
+        raise ActionError("The action has missing or unexpected arguments.")
     for name, spec in tool.args.items():
         value = args[name]
         if spec["type"] == "string":
@@ -143,7 +144,7 @@ def validate_args(tool, args):
         else:
             valid = False
         if not valid:
-            raise ValueError(f"Invalid {name.replace('_', ' ')} for {tool.title.lower()}.")
+            raise ActionError(f"Invalid {name.replace('_', ' ')} for {tool.title.lower()}.")
 
 
 def active_policy():
@@ -172,7 +173,7 @@ def authorize(tool, args):
         if not isinstance(enabled, list) or not isinstance(policy["rules"], list):
             raise ValueError("Invalid demo policy.")
         if tool not in enabled:
-            return rule("tool-scope", "Block", "This tool is outside the enabled demo scope.")
+            return rule("tool-scope", "Block", "This tool is outside the permitted workspace scope.")
         for entry in policy["rules"]:
             if entry["tool"] == tool and all(matches(args.get(name), constraint)
                                              for name, constraint in entry["when"].items()):
@@ -180,5 +181,5 @@ def authorize(tool, args):
                     raise ValueError("Unknown policy effect.")
                 return rule(entry["id"], entry["effect"], entry["description"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return rule("policy-unavailable", "Block", "The active demo policy could not be checked.")
-    return rule("default-deny", "Block", "The Demo operator needs an explicit allowance for these arguments.")
+        return rule("policy-unavailable", "Block", "The active policy could not be checked.")
+    return rule("default-deny", "Block", "No active policy rule permits this action with the requested scope or arguments.")
